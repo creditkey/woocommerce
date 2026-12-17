@@ -70,7 +70,7 @@ final class CreditKeyFake
         $parameters = $method === 'POST' ? $body : $query;
         if (($parameters['public_key'] ?? null) !== 'pk_test_harness'
             || ($parameters['shared_secret'] ?? null) !== 'sk_test_harness') {
-            // Avoid recording unexpected credentials in test output.
+            self::$journal[] = ['method' => $method, 'path' => $path, 'query' => [], 'body' => [], 'options' => []];
             return self::encodeResponse(['status' => 401, 'body' => ['success' => false]]);
         }
 

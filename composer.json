@@ -3,7 +3,8 @@
     "description": "Development dependencies for the Credit Key Payment Gateway",
     "license": "GPL-2.0-or-later",
     "require-dev": {
-        "phpunit/phpunit": "^9.6"
+        "phpunit/phpunit": "^9.6",
+        "yoast/phpunit-polyfills": "^1.1"
     },
     "config": {
         "platform": {

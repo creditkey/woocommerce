@@ -3,4 +3,6 @@
 /composer.json export-ignore
 /composer.lock export-ignore
 /phpunit.xml.dist export-ignore
+/phpunit.integration.xml.dist export-ignore
+/docker-compose.test.yml export-ignore
 /tests export-ignore

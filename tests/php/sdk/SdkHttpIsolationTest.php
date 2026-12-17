@@ -118,6 +118,20 @@ final class SdkHttpIsolationTest extends TestCase
         Checkout::isDisplayedInCheckout([], 0);
     }
 
+    public function test_rejected_payment_attempt_is_recorded_without_parameters(): void
+    {
+        Api::configure(Api::STAGING, 'unexpected_key', 'unexpected_secret');
+
+        try {
+            Checkout::isDisplayedInCheckout([], 0);
+            self::fail('Unexpected credentials were accepted.');
+        } catch (ApiUnauthorizedException $exception) {
+            self::assertSame([
+                ['method' => 'POST', 'path' => '/ecomm/is_displayed_in_checkout', 'query' => [], 'body' => [], 'options' => []],
+            ], CreditKeyFake::journal());
+        }
+    }
+
     public function test_production_requests_are_rejected_by_the_stub(): void
     {
         Api::configure(Api::PRODUCTION, 'pk_test_harness', 'sk_test_harness');

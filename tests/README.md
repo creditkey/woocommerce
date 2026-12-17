@@ -17,4 +17,39 @@ docker run --rm --network none -v "$PWD:/workspace:ro" -w /workspace php:8.3-cli
 
 The bootstrap loads `CreditKey\curl_*` replacements before the SDK. `CreditKeyTests\CreditKeyFake` records requests and provides configurable responses. Its default configuration accepts only the synthetic staging URL and `pk_test_harness` / `sk_test_harness` credentials. No real Credit Key API keys are needed.
 
-This suite establishes an SDK test baseline for the compatibility work. WordPress/WooCommerce installation, storage modes, gateway integration, browser scenarios, and the published-plugin comparison still need their dedicated test harness and evidence. The test files and Composer development dependencies are excluded from plugin distribution archives.
+## WordPress and WooCommerce integration
+
+From the repository root, with Docker Compose v2+, Bash, GNU `timeout`, `jq`,
+and Python 3:
+
+```sh
+tests/bin/run.sh p1 --suite php --filter HarnessSafetyTest
+tests/bin/run.sh p2 --suite php --filter HarnessSafetyTest
+```
+
+`tests/matrix.json` defines the exact versions and storage modes: `p1`–`p4`
+cover the target pair, `o1` is the older pair, `a1`/`a2` select the
+SHA-256-pinned WordPress.org artifact and the `smoke` group, and `x1`/`x2`
+are conditional. The single-cell runner defaults to PHP; `--suite all`
+requires every suite listed for that cell. Browser and artifact smoke tests
+are later tasks: missing suites fail rather than reporting a pass. Run a
+matrix group with `tests/bin/matrix.sh gating|record|prerelease|all`.
+
+The image build fetches the matching core, WooCommerce and WordPress PHPUnit
+library. The plugin is not executed during the build. At runtime the checkout
+under test is read-only, the WordPress and database containers share only a
+private internal network, and no host ports are published. Both Credit Key
+hostnames resolve to loopback. The configuration verifies the cURL stub was
+loaded before WordPress starts and installs only the dummy staging keys. Never
+provide real Credit Key credentials to the harness.
+
+The runner starts a fresh task-named project for each invocation and removes
+its containers, volume, network, and local image on exit. The integration
+bootstrap uses the pre-provisioned database, and PHPUnit runs separately from
+the standalone SDK suite. `tests/.results/<cell>.json` records what actually
+ran, installed versions (or `null` if unavailable), the storage mode, and test
+counts. On the working tree, `plugin_identity` is the base Git HEAD; it does
+not include uncommitted edits.
+
+This is development tooling only. The harness and Composer dependencies are
+excluded from plugin distribution archives. The shipped PHP floor is unchanged.
