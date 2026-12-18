@@ -1,6 +1,7 @@
 # Serialize Credit Key checkout operations per WooCommerce order
 
-Date: 2026-12-18  
+Date: 2026-12-18
+
 Status: Accepted for this release candidate; PR approval pending
 
 ## Context

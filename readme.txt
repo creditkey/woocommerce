@@ -78,6 +78,8 @@ Only if support confirms that the specific old attempt was not paid and can no l
 
 On the eligible order, verify the saved `ck_order_id` is the reconciled attempt and that `ck_checkout_session_id`, `ck_checkout_completion_hold`, `ck_remote_completion_id` and `ck_checkout_completed` are absent. Then remove only the stale `ck_order_id` through WooCommerce's order API (`delete_meta_data('ck_order_id')`, `save_meta_data()`) and reload the order to confirm its removal. Use the normal payment link to retry; do not reuse the old hosted link or clear any completion marker. These steps apply to HPOS and legacy order storage.
 
+Site administrators can find a guarded WP-CLI example for both cases in [the checkout reconciliation guide](https://github.com/creditkey/woocommerce/blob/master/docs/checkout-reconciliation.md).
+
 = What should I do if a Credit Key refund is on hold? =
 
 Do not retry the refund. Open the WooCommerce order and give Credit Key support the Credit Key order ID, amount, and time shown in the private order note. Ask support to confirm whether that specific refund was applied or definitively did not execute. If the outcome is still uncertain, leave the hold in place. Once confirmed, have your site administrator reconcile the order before retrying or recording a manual refund.

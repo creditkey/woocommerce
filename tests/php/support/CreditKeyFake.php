@@ -25,7 +25,7 @@ final class CreditKeyFake
         self::$scripts = [];
     }
 
-    /** @param array{status?:int, body?:mixed, raw?:string, curl_error?:string, delay_ms?:int, times?:int} $response */
+    /** @param array{status?:int, body?:mixed, raw?:string, curl_error?:string, delay_ms?:int, times?:int, observe?:callable} $response */
     public static function script(string $path, array $response): void
     {
         $times = $response['times'] ?? 1;
@@ -35,6 +35,9 @@ final class CreditKeyFake
 
         unset($response['times']);
         if (self::isPersistent()) {
+            if (isset($response['observe'])) {
+                throw new InvalidArgumentException('Request observers are only available to in-process tests.');
+            }
             self::withPersistentState(static function (array $state) use ($path, $response, $times): array {
                 for ($index = 0; $index < $times; $index++) {
                     $state['scripts'][$path][] = $response;
@@ -104,7 +107,11 @@ final class CreditKeyFake
         ];
 
         if (!empty(self::$scripts[$path])) {
-            return self::encodeResponse(array_shift(self::$scripts[$path]));
+            $response = array_shift(self::$scripts[$path]);
+            if (isset($response['observe'])) {
+                $response['observe']();
+            }
+            return self::encodeResponse($response);
         }
 
         return self::encodeResponse(['body' => self::defaultBody($path, $parameters)]);

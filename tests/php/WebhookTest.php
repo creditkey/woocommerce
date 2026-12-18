@@ -478,7 +478,7 @@ final class WebhookTest extends CkTestCase
     }
 
     /** @dataProvider completionHolds */
-    public function test_completion_hold_blocks_further_mutations(array $response, string $reason): void
+    public function test_completion_hold_blocks_further_mutations(array $response, string $reason, ?array $postLookup = null): void
     {
         $order = $this->placeOrder(true);
         if ($reason === 'identity_conflict') {
@@ -488,6 +488,9 @@ final class WebhookTest extends CkTestCase
                 'status' => 'approved', 'merchant_status' => 'processing', 'capture_status' => 'captured',
                 'amount' => 100, 'refunded_amount' => 0, 'items' => [], 'shipping_address' => null,
             ]]);
+        } elseif ($postLookup !== null) {
+            CreditKeyFake::script('/ecomm/find_order', ['status' => 404]);
+            CreditKeyFake::script('/ecomm/find_order', $postLookup);
         }
         CreditKeyFake::script('/ecomm/complete_checkout', $response);
         $paidTransitions = 0;
@@ -528,14 +531,25 @@ final class WebhookTest extends CkTestCase
             'invalid JSON' => [['raw' => 'not JSON'], 'unknown_outcome'],
             'missing success' => [['raw' => '{}'], 'unknown_outcome'],
             'unreadable success' => [['body' => ['success' => 'maybe']], 'unknown_outcome'],
+            'empty post-completion order' => [[], 'unknown_outcome', ['raw' => '{}']],
+            'malformed post-completion items' => [[], 'unknown_outcome', ['body' => ['id' => 'ck_123', 'items' => 'invalid']]],
         ];
     }
 
     public function test_definitive_completion_rejection_keeps_same_session_retryable(): void
     {
         $order = $this->placeOrder(false);
-        CreditKeyFake::script('/ecomm/complete_checkout', ['body' => ['success' => false]]);
+        $holdAtPost = null;
+        CreditKeyFake::script('/ecomm/complete_checkout', [
+            'body' => ['success' => false],
+            'observe' => static function () use ($order, &$holdAtPost): void {
+                $saved = wc_get_order($order->get_id());
+                $saved->read_meta_data(true);
+                $holdAtPost = $saved->get_meta('ck_checkout_completion_hold');
+            },
+        ]);
         self::assertSame(wc_get_checkout_url(), $this->followReturn()['location']);
+        self::assertSame(['session_id' => 'ck_123', 'reason' => 'unknown_outcome'], $holdAtPost);
         $saved = wc_get_order($order->get_id());
         self::assertSame('ck_123', $saved->get_meta('ck_checkout_session_id'));
         self::assertEmpty($saved->get_meta('ck_checkout_completion_hold'));
@@ -543,7 +557,31 @@ final class WebhookTest extends CkTestCase
         self::assertSame($order->get_checkout_order_received_url(), $this->followReturn()['location']);
         self::assertCount(1, CreditKeyFake::calls('/ecomm/begin_checkout'));
         self::assertCount(2, CreditKeyFake::calls('/ecomm/complete_checkout'));
-        self::assertTrue(wc_get_order($order->get_id())->is_paid());
+        $saved = wc_get_order($order->get_id());
+        self::assertTrue($saved->is_paid());
+        self::assertSame('ck_123', $saved->get_meta('ck_remote_completion_id'));
+        self::assertEmpty($saved->get_meta('ck_checkout_completion_hold'));
+    }
+
+    public function test_missing_provisional_hold_stops_before_completion(): void
+    {
+        $order = $this->placeOrder(false);
+        $removeHold = static function ($metaId, $orderId, $key) use ($order): void {
+            if ((int) $orderId === $order->get_id() && $key === 'ck_checkout_completion_hold') {
+                $saved = wc_get_order($orderId);
+                $saved->read_meta_data(true);
+                $saved->delete_meta_data($key);
+                $saved->save_meta_data();
+            }
+        };
+        add_action('added_order_meta', $removeHold, 10, 3);
+        try {
+            self::assertSame(wc_get_checkout_url(), $this->followReturn()['location']);
+        } finally {
+            remove_action('added_order_meta', $removeHold, 10);
+        }
+        self::assertSame([], CreditKeyFake::calls('/ecomm/complete_checkout'));
+        self::assertFalse(wc_get_order($order->get_id())->is_paid());
     }
 
     public function test_support_confirmed_unpaid_attempt_can_be_replaced_after_reconciliation(): void
