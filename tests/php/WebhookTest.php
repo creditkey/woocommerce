@@ -34,6 +34,23 @@ final class WebhookTest extends CkTestCase
         return ['matches' => ['fixture', true], 'unrelated' => ['unrelated', false], 'missing' => [null, false]];
     }
 
+    public function test_legacy_callback_redirects_to_checkout_when_order_lookup_fails(): void
+    {
+        $order = $this->createCreditKeyOrder();
+        $merchantNumber = 'LEGACY-' . $order->get_id();
+        add_filter('woocommerce_order_number', static fn () => $merchantNumber);
+        add_filter('woocommerce_credit_key_order_id_from_number', static fn ($id, $number) =>
+            $number === $merchantNumber ? $order->get_id() : $id, 10, 2);
+        CreditKeyFake::script('/ecomm/find_order', ['status' => 500, 'raw' => 'Synthetic lookup error']);
+
+        $result = WebhookRunner::dispatch(['id' => 'ck_123', 'order_id' => $merchantNumber]);
+
+        self::assertSame(['location' => wc_get_checkout_url(), 'status' => 302], $result);
+        self::assertCount(1, CreditKeyFake::calls('/ecomm/find_order'));
+        self::assertSame([], CreditKeyFake::calls('/ecomm/complete_checkout'));
+        self::assertFalse(wc_get_order($order->get_id())->is_paid());
+    }
+
     public function test_custom_awaiting_status_is_saved_and_can_complete(): void
     {
         register_post_status('wc-ck-waiting', ['label' => 'Waiting for financing', 'public' => true]);

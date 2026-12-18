@@ -621,7 +621,7 @@ class WC_Credit_Key extends WC_Payment_Gateway
                 $this->log_debug([
                     'action'      => 'credit_key_find_order_skipped',
                     'reason'      => 'find_order_failed',
-                    'order_id'    => $order->get_id(),
+                    'order_id'    => ($order ?: $legacy_order)->get_id(),
                     'ck_order_id' => $ck_order_id,
                 ]);
             }
