@@ -1,4 +1,5 @@
 import { test as base, expect } from '@playwright/test';
+import type { Page } from '@playwright/test';
 
 const pluginAsset = /\/wp-content\/plugins\/credit-key-payment-gateway\//;
 
@@ -25,3 +26,15 @@ export const test = base.extend({
 });
 
 export { expect };
+
+export async function addSyntheticProduct(page: Page) {
+  const products = await page.request.get('/wp-json/wc/store/v1/products?slug=synthetic-checkout-product');
+  expect(products.ok()).toBe(true);
+  const [{ id }] = await products.json();
+  const cart = await page.request.get('/wp-json/wc/store/v1/cart');
+  expect(cart.ok()).toBe(true);
+  const add = await page.request.post('/wp-json/wc/store/v1/cart/add-item', {
+    headers: { Nonce: cart.headers().nonce }, data: { id, quantity: 1 },
+  });
+  expect(add.status()).toBe(201);
+}

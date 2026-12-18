@@ -40,7 +40,10 @@ wp --allow-root eval '
 '
 wp --allow-root plugin activate credit-key-payment-gateway
 if [[ ${CK_BROWSER_SERVER:-0} == 1 ]]; then
+    wp --allow-root option update woocommerce_coming_soon no
+    wp --allow-root option update woocommerce_onboarding_profile '{"skipped":true}' --format=json
     wp --allow-root eval '
+        delete_transient("_wc_activation_redirect");
         WC_Install::create_pages();
         $product = new WC_Product_Simple();
         $product->set_name("Synthetic checkout product");
