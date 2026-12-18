@@ -136,22 +136,22 @@ class WC_Credit_Key extends WC_Payment_Gateway
                 'default'     => 'no'
             ],
             'public_key'   => [
-                'title' => esc_html__('Public Key', 'credit_key'),
+                'title' => esc_html__('Production Public Key', 'credit_key'),
                 'type'  => 'text',
             ],
 
             'test_public_key' => [
-                'title' => esc_html__('Public Key', 'credit_key'),
+                'title' => esc_html__('Staging Public Key', 'credit_key'),
                 'type'  => 'text',
             ],
 
             'shared_secret' => [
-                'title' => esc_html__('Shared Secret', 'credit_key'),
+                'title' => esc_html__('Production Shared Secret', 'credit_key'),
                 'type'  => 'text',
             ],
 
             'test_shared_secret'             => [
-                'title' => esc_html__('Shared Secret', 'credit_key'),
+                'title' => esc_html__('Staging Shared Secret', 'credit_key'),
                 'type'  => 'text',
             ],
             'product_page'                   => [
@@ -224,11 +224,9 @@ class WC_Credit_Key extends WC_Payment_Gateway
 
     public function dashboard_payment_scripts($hook_suffix = '')
     {
-        if ('no' === $this->enabled) {
-            return;
-        }
-
-        if ($hook_suffix !== 'woocommerce_page_wc-settings') {
+        if ($hook_suffix !== 'woocommerce_page_wc-settings'
+            || ($_GET['page'] ?? '') !== 'wc-settings'
+            || ($_GET['section'] ?? '') !== $this->id) {
             return;
         }
 
@@ -483,6 +481,7 @@ class WC_Credit_Key extends WC_Payment_Gateway
             $customerId,
             $returnUrl,
             $cancelUrl,
+            $returnUrl,
             'redirect'
         );
 

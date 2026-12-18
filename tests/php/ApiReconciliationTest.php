@@ -9,6 +9,21 @@ use CreditKey\Exceptions\OperationErrorException;
 
 final class ApiReconciliationTest extends CkTestCase
 {
+    public function test_checkout_sends_the_same_url_for_shopper_and_server_completion(): void
+    {
+        $order = $this->createCreditKeyOrder();
+        $result = $this->gateway()->process_payment($order->get_id());
+        self::assertSame('success', $result['result']);
+
+        $calls = CreditKeyFake::calls('/ecomm/begin_checkout');
+        self::assertCount(1, $calls);
+        $payload = $calls[0]['body'];
+        self::assertStringContainsString('order_id=' . $order->get_id() . '&id=%CKKEY%', $payload['return_url']);
+        self::assertSame($payload['return_url'], $payload['order_complete_url'] ?? null);
+        self::assertSame('redirect', $payload['mode']);
+        self::assertArrayNotHasKey('merchant_data', $payload);
+    }
+
     public function test_api_requests_set_timeouts(): void
     {
         Api::configure(Api::STAGING, 'pk_test_harness', 'sk_test_harness');

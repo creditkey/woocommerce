@@ -8,6 +8,42 @@ use Automattic\WooCommerce\Utilities\OrderUtil;
 
 final class AdminSettingsTest extends CkTestCase
 {
+    public function test_key_labels_distinguish_production_and_staging(): void
+    {
+        $fields = $this->gateway()->get_form_fields();
+        foreach ([
+            'public_key' => 'Production Public Key',
+            'test_public_key' => 'Staging Public Key',
+            'shared_secret' => 'Production Shared Secret',
+            'test_shared_secret' => 'Staging Shared Secret',
+        ] as $key => $title) {
+            self::assertSame($title, $fields[$key]['title']);
+        }
+    }
+
+    public function test_dashboard_script_loads_only_on_credit_key_settings(): void
+    {
+        $previousGet = $_GET;
+        $handle = 'creditkey-dashboard-scripts';
+        try {
+            foreach ([
+                ['yes', 'cod', 'woocommerce_page_wc-settings', false],
+                ['yes', 'credit_key', 'index.php', false],
+                ['no', 'credit_key', 'woocommerce_page_wc-settings', true],
+            ] as [$enabled, $section, $screen, $enqueued]) {
+                $this->configureGateway(['enabled' => $enabled]);
+                $_GET = ['page' => 'wc-settings', 'section' => $section];
+                $this->gateway()->dashboard_payment_scripts($screen);
+                self::assertSame($enqueued, wp_script_is($handle, 'enqueued'));
+                wp_dequeue_script($handle);
+            }
+        } finally {
+            $_GET = $previousGet;
+            wp_dequeue_script($handle);
+            wp_deregister_script($handle);
+        }
+    }
+
     public function test_gateway_settings_render_and_save(): void
     {
         $gateway = $this->gateway();
