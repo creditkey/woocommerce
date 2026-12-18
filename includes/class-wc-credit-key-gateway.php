@@ -574,8 +574,13 @@ class WC_Credit_Key extends WC_Payment_Gateway
         if (isset($_GET['id'], $_GET['order_id'])) {
 
             $ck_order_id = sanitize_text_field(wp_unslash($_GET['id']));
-            $order_id = absint($_GET['order_id']);
-            $order = wc_get_order($order_id);
+            $order_number = sanitize_text_field(wp_unslash($_GET['order_id']));
+            $order_id = ctype_digit($order_number) ? (int) $order_number : 0;
+            $order = $order_id > 0 ? wc_get_order($order_id) : false;
+            $legacy_order = null;
+            if (!$order || $order->get_payment_method() !== $this->id) {
+                $legacy_order = $this->legacy_callback_order($order_number);
+            }
 
             $this->log_debug([
                 'action'      => 'credit_key_webhook_received',
@@ -583,7 +588,7 @@ class WC_Credit_Key extends WC_Payment_Gateway
                 'ck_order_id' => $ck_order_id,
             ]);
 
-            if (!$order) {
+            if (!$order && !$legacy_order) {
                 $this->log_debug([
                     'action'   => 'credit_key_webhook_redirect',
                     'reason'   => 'missing_order',
@@ -594,7 +599,7 @@ class WC_Credit_Key extends WC_Payment_Gateway
                 exit;
             }
 
-            if ($order->get_payment_method() !== $this->id) {
+            if (!$legacy_order && $order->get_payment_method() !== $this->id) {
                 $this->log_debug([
                     'action'         => 'credit_key_webhook_redirect',
                     'reason'         => 'wrong_payment_method',
@@ -607,8 +612,6 @@ class WC_Credit_Key extends WC_Payment_Gateway
             }
 
             Api::configure($this->api_url, $this->public_key, $this->shared_secret);
-            $stored_merchant_id = $order->get_meta('ck_merchant_order_id', true);
-            $expected_merchant_id = $stored_merchant_id ?: $this->get_credit_key_merchant_order_id($order->get_id());
             $remote_order = null;
 
             try {
@@ -623,18 +626,27 @@ class WC_Credit_Key extends WC_Payment_Gateway
                 ]);
             }
 
-            if (
-                $remote_order
-                && (string) $remote_order->getMerchantOrderId() !== ''
-                && (string) $remote_order->getMerchantOrderId() !== (string) $expected_merchant_id
-            ) {
+            $remote_merchant_id = $remote_order ? (string) $remote_order->getMerchantOrderId() : '';
+            $expected_merchant_id = $order ? $this->callback_merchant_order_id($order) : '';
+            $internal_matches = $order && $order->get_payment_method() === $this->id
+                && ($remote_merchant_id === '' || $remote_merchant_id === $expected_merchant_id);
+            if (!$internal_matches && $remote_merchant_id !== '') {
+                $legacy_order = $legacy_order ?: $this->legacy_callback_order($order_number);
+                if ($legacy_order && $remote_merchant_id === $this->callback_merchant_order_id($legacy_order)) {
+                    $order = $legacy_order;
+                    $expected_merchant_id = $remote_merchant_id;
+                    $internal_matches = true;
+                }
+            }
+
+            if (!$internal_matches) {
                 $this->log_debug([
                     'action'              => 'credit_key_webhook_redirect',
                     'reason'              => 'merchant_order_id_mismatch',
-                    'order_id'            => $order->get_id(),
+                    'order_id'            => $order_id,
                     'ck_order_id'         => $ck_order_id,
                     'expected_merchant_id' => $expected_merchant_id,
-                    'remote_merchant_id'  => $remote_order->getMerchantOrderId(),
+                    'remote_merchant_id'  => $remote_merchant_id,
                     'redirect'            => wc_get_checkout_url(),
                 ]);
                 wp_safe_redirect(wc_get_checkout_url());
@@ -1058,10 +1070,25 @@ class WC_Credit_Key extends WC_Payment_Gateway
         return $icon;
     }
 
-    private function get_credit_key_merchant_order_id($order_id) {
-        $order = wc_get_order($order_id);
+    private function legacy_callback_order(string $order_number)
+    {
+        $default_id = function_exists('wc_sequential_order_numbers')
+            ? wc_sequential_order_numbers()->find_order_by_order_number($order_number)
+            : 0;
+        $order_id = (int) apply_filters('woocommerce_credit_key_order_id_from_number', $default_id, $order_number);
+        $order = $order_id > 0 ? wc_get_order($order_id) : false;
+        return $order && $order->get_payment_method() === $this->id ? $order : null;
+    }
 
-        return $order ? (string) $order->get_order_number() : (string) $order_id;
+    private function callback_merchant_order_id($order): string
+    {
+        return (string) ($order->get_meta('ck_merchant_order_id', true) ?: $this->get_credit_key_merchant_order_id($order->get_id()));
+    }
+
+    private function get_credit_key_merchant_order_id($order_id): string {
+        $order = wc_get_order($order_id);
+        $order_number = $order ? $order->get_order_number() : $order_id;
+        return (string) apply_filters('woocommerce_credit_key_order_number', $order_number, $order_id);
     }
 
     public function prevent_unauthorized_status_change($order) {

@@ -8,6 +8,32 @@ use WC_Order;
 
 final class WebhookTest extends CkTestCase
 {
+    /** @dataProvider legacyMerchantNumbers */
+    public function test_legacy_callback_requires_matching_merchant_number(?string $remoteNumber, bool $shouldComplete): void
+    {
+        $order = $this->createCreditKeyOrder();
+        $merchantNumber = 'LEGACY-' . $order->get_id();
+        add_filter('woocommerce_order_number', static fn () => $merchantNumber);
+        add_filter('woocommerce_credit_key_order_id_from_number', static fn () => $order->get_id());
+        if ($remoteNumber !== null) {
+            CreditKeyFake::script('/ecomm/find_order', ['body' => [
+                'id' => 'ck_123', 'merchant_order_id' => $shouldComplete ? $merchantNumber : $remoteNumber,
+                'merchant_status' => 'processing', 'status' => 'approved', 'capture_status' => 'captured',
+                'amount' => 100, 'refunded_amount' => 0, 'items' => [], 'shipping_address' => null,
+            ]]);
+        }
+
+        $result = WebhookRunner::dispatch(['id' => 'ck_123', 'order_id' => $merchantNumber]);
+        self::assertCount($shouldComplete ? 1 : 0, CreditKeyFake::calls('/ecomm/complete_checkout'));
+        self::assertSame($shouldComplete, wc_get_order($order->get_id())->is_paid());
+        self::assertSame($shouldComplete ? $order->get_checkout_order_received_url() : wc_get_checkout_url(), $result['location']);
+    }
+
+    public static function legacyMerchantNumbers(): array
+    {
+        return ['matches' => ['fixture', true], 'unrelated' => ['unrelated', false], 'missing' => [null, false]];
+    }
+
     public function test_custom_awaiting_status_is_saved_and_can_complete(): void
     {
         register_post_status('wc-ck-waiting', ['label' => 'Waiting for financing', 'public' => true]);
