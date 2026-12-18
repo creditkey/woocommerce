@@ -45,6 +45,13 @@ if [[ ${CK_BROWSER_SERVER:-0} == 1 ]]; then
     wp --allow-root eval '
         delete_transient("_wc_activation_redirect");
         WC_Install::create_pages();
+        wp_insert_post([
+            "post_title" => "Classic checkout fixture",
+            "post_name" => "classic-checkout",
+            "post_type" => "page",
+            "post_status" => "publish",
+            "post_content" => "[woocommerce_checkout]",
+        ], true);
         $product = new WC_Product_Simple();
         $product->set_name("Synthetic checkout product");
         $product->set_slug("synthetic-checkout-product");
