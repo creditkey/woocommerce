@@ -82,6 +82,8 @@
 
         private static function executeAndDecode($curl)
         {
+            curl_setopt($curl, CURLOPT_CONNECTTIMEOUT, 10);
+            curl_setopt($curl, CURLOPT_TIMEOUT, 30);
             $response = curl_exec($curl);
             $status = curl_getinfo($curl, CURLINFO_RESPONSE_CODE);
             $curlError = curl_error($curl);
@@ -92,7 +94,7 @@
             if ($curlError) {
                 $errorMessage .= ': ' . $curlError;
             } elseif ($response) {
-                $errorMessage .= ': ' . $response;
+                $errorMessage .= ': ' . substr($response, 0, 500);
             }
 
             if ($status == 401)
