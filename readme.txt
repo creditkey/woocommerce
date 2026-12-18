@@ -1,6 +1,6 @@
 === Credit Key Payment Gateway ===
 Contributors: egoodman, antondrob2
-Tags: Financing, B2B, Payments, Checkout, Cart Abandonment
+Tags: eCommerce, Payment gateway, Finance & payments, WooCommerce, Payments
 Tested up to: 6.9.1
 Stable tag: 2.2
 License: GPL-2.0-or-later
@@ -10,37 +10,36 @@ Credit Key Payment Gateway offers B2B financing with instant credit decisions an
 
 == Description ==
 
-Flexible B2B Financing for Your Customers: Effortless Growth for You, Frictionless Experience for Your Customers
-Credit Key’s Buy Now Pay Later solution enables you to offer instant credit and flexible payment terms from Net 30 up to 12 months to your business customers at checkout. By integrating Credit Key with your WordPress store, you provide a seamless payment experience that drives higher conversion rates, increases average order value, and builds long-term customer loyalty.
+Flexible Ways for Your Buyers to Pay. Real Growth for You. Built for How Business Buys.
+Your B2B buyers are managing rising costs, tighter margins, and cash flow gaps, and that caps what they spend with you. Credit Key raises the ceiling: flexible payment options from Net 30 up to 12 months, with credit decisions in seconds, even for growing businesses banks often decline, right in your WordPress checkout. One integration covers inventory purchases on Net Terms and bigger investments on monthly installments.
 
 **Why Integrate Credit Key?**
-✅ **Instant Credit Decisions** – Customers receive real-time decisions for a line of credit up to $50,000 with our AI-driven underwriting.
-✅ **Higher AOV & More Sales** – Businesses spend more when they can make payments over time.
-✅ **We Do the Heavy Lifting** – We fund the transaction (while taking on the credit risk and handling collections), you get paid upfront, and your customers enjoy flexible repayment terms.
-✅ **Seamless Checkout Experience** – Fully embedded lending within your existing purchasing flow.
-✅ **Streamline Accounting** - Eliminate the hassle of managing accounts receivable and accounts payable, ensure faster payments, reduce manual invoicing, and simplify reconciliation.
+✅ **Credit Decisions in Seconds**: buyers get a real-time decision on a line of credit up to $50,000, without leaving the purchase flow.
+✅ **Bigger Orders, More Sales**: more spending power for your buyers means bigger orders for you, with stalled carts becoming orders.
+✅ **We Do the Heavy Lifting**: Credit Key assumes the credit risk and handles underwriting, approvals, and collections. You're paid in as little as 48 hours; the risk stays with us.
+✅ **Embedded Checkout Experience**: buyers resolve payment at checkout without leaving your store.
+✅ **Simpler Receivables**: faster payments, less manual invoicing, and easier reconciliation, with no terms program for your team to chase.
+
+Credit Key is not a bank. Business-purpose loans made by Lead Bank, subject to credit approval.
 
 https://creditkey.wistia.com/medias/9uec61etzc
 
-**Available within all B2B sales channels**
-Enable seamless transactions in all of your sales channels—integrate with your WordPress checkout, in-store at retail locations, or via sales representatives for offline transactions.
+**Credit decisions in seconds, even for buyers traditional lenders skip**
+Banks want years in business, deep credit files, and proven revenue. Credit Key underwrites the growing businesses they pass on, delivering real-time decisions right in the purchase flow, subject to credit approval.
 
-**Empower all of your customer segments**
-From small businesses to enterprise brands and everything in between, ensure all of your B2B customers have access to the financing they need to purchase more from you.
+**When buyers can pay over time, stalled carts become orders**
+Rising costs and cash flow gaps stall B2B purchases at payment, not at demand. Flexible options from Net 30, 60, 90 up to extended monthly terms remove the blocker, so buyers buy more, more often, in every channel you sell through: your WordPress checkout, in-store, or via sales reps.
 
-**Make it easier for customers to buy from you**
-Providing instant access to business credit and flexible repayment terms allows customers to buy more, more often—reducing cart abandonment, driving sales, and building customer loyalty.
+**You get paid in as little as 48 hours. The risk stays with us**
+Terms for your buyers no longer mean float for you. Credit Key assumes the credit risk and handles underwriting, approvals, and collections, so your team offers the option instead of running a terms program.
 
-**Streamline cash flow**
-Offer Net 30 or extended payment terms while Credit Key pays you upfront so you can reinvest in inventory, expand your reach, and scale faster with a steady cash flow.
-
-**Eliminate risk and save time**
-We take on the lending risk, so you don’t have to worry about approvals, collections, or fraud—focus on growing your business while Credit Key handles the entire financing process.
+**Credit lines up to $50K put serious purchasing power behind your carts**
+More spending power for your buyers means bigger orders for you. Reusable credit lines augment their cards and loans, raising the ceiling on average order value without adding exposure to your books.
 
 **Easy integration and fast implementation**
-Simple, fast setup—get approved as a Credit Key merchant and then seamlessly embed Credit Key within WordPress checkout.
+Setup is simple: get approved as a Credit Key merchant, then embed Credit Key in your WordPress checkout.
 
-[Request a demo](https://www.creditkey.com/wordpress-b2b-bnpl?utm_campaign=37619565-WordPress%20App%20Listing&utm_source=WordPress%20App%20Store)
+[Request a demo](https://www.creditkey.com/request-a-demo?utm_source=wordpress&utm_medium=app_store&utm_campaign=demo_request)
 
 
 == Installation ==
@@ -65,7 +64,23 @@ MANUAL INSTALLATION:
 
 == Changelog ==
 
+= 2.3.2 =
+* Fix: the order confirm call now sends the same filtered order number (woocommerce_credit_key_order_number) as checkout and order update, so stores with custom or sequential order numbers no longer get a mismatch.
+* Credit Key API error responses are now included in the WooCommerce log instead of just the HTTP status code.
+
+= 2.3.1 =
+* Hardening: the return/webhook endpoint now handles an unknown or invalid Credit Key id gracefully instead of a fatal error.
+* API calls to Credit Key now time out (10s connect, 30s total) instead of waiting indefinitely.
+* Fix: PHP warnings for missing cart alignment settings on stores that never re-saved the settings page.
+* Tested with WordPress 7.1 and WooCommerce 11.2.
+
+= 2.3 =
+* New setting: order status while the customer is in the Credit Key flow (defaults to Pending payment).
+* Fix: Payment method icon was missing in the WooCommerce Checkout block.
+* Fix: Staging and production API key fields now show and hide correctly before the gateway is enabled, and are labelled by environment.
+
 = 2.2 =
+* SDK: Update bundled Credit Key PHP SDK to v1.0.7 (adds order_complete_url support to begin checkout).
 * Cart messaging: Add WooCommerce Cart block compatibility for on-site promotional messaging.
 * Fix: Register the payment gateway reliably regardless of plugin load order (previously the gateway could be dropped, leaving a blank settings page).
 * Fix: Selector-based cart messaging now uses the cart display method instead of the product one.

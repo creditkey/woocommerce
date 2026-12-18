@@ -31,8 +31,8 @@ tests/bin/run.sh p2 --suite php --filter HarnessSafetyTest
 cover the target pair, `o1` is the older pair, `a1`/`a2` select the
 SHA-256-pinned WordPress.org artifact and the `smoke` group, and `x1`/`x2`
 are conditional. The single-cell runner defaults to PHP; `--suite all`
-requires every suite listed for that cell. Browser and artifact smoke tests
-are later tasks: missing suites fail rather than reporting a pass. Run a
+requires every suite listed for that cell. Missing suites fail rather than
+reporting a pass. Run a
 matrix group with `tests/bin/matrix.sh gating|record|prerelease|all`.
 
 The image build fetches the matching core, WooCommerce and WordPress PHPUnit
@@ -53,3 +53,8 @@ not include uncommitted edits.
 
 This is development tooling only. The harness and Composer dependencies are
 excluded from plugin distribution archives. The shipped PHP floor is unchanged.
+WooCommerce 11.6 is planned for February 2027 and raises its own PHP minimum
+to 8.1; it is not a gating cell here.
+
+Check the release archive manifest with `tests/bin/dist-check.sh [commit]`.
+The printed SHA-256 refers to the Git tar archive of that exact commit.

@@ -9,7 +9,7 @@
     "o1": {"wordpress": "7.1.5", "woocommerce": "11.2.3", "php": "8.3", "order_storage": "hpos", "plugin_source": "worktree", "suites": ["php"], "class": "gating"},
     "a1": {"wordpress": "7.2", "woocommerce": "11.3.2", "php": "8.3", "order_storage": "hpos", "plugin_source": "wporg:2.3.2", "suites": ["php"], "group": "smoke", "class": "record"},
     "a2": {"wordpress": "7.2", "woocommerce": "11.3.2", "php": "8.3", "order_storage": "legacy", "plugin_source": "wporg:2.3.2", "suites": ["php"], "group": "smoke", "class": "record"},
-    "x1": {"wordpress": "7.2", "woocommerce": "11.4.x", "php": "8.4", "order_storage": "hpos", "plugin_source": "worktree", "suites": ["php", "browser"], "class": "prerelease", "not_run": "Pin a concrete 11.4.x release before running this cell."},
-    "x2": {"wordpress": "7.2", "woocommerce": "11.3.2", "php": "8.6", "order_storage": "hpos", "plugin_source": "worktree", "suites": ["php"], "class": "prerelease", "not_run": "Not run until both WordPress and WooCommerce officially support PHP 8.6."}
+    "x1": {"wordpress": "7.2", "woocommerce": "11.4.1", "php": "8.4", "order_storage": "hpos", "plugin_source": "worktree", "suites": ["php", "browser"], "class": "prerelease"},
+    "x2": {"wordpress": "7.2", "woocommerce": "11.3.2", "php": "8.6", "order_storage": "hpos", "plugin_source": "worktree", "suites": ["php"], "class": "prerelease", "not_run": "Unsupported combination: WooCommerce does not list PHP 8.6 in its supported test coverage."}
   }
 }
