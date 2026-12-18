@@ -166,6 +166,7 @@ final class StoreApiCheckoutTest extends CkTestCase
 
     public function test_removing_all_coupons_recalculates_checkout_totals(): void
     {
+        $this->requiresWooCommerce('11.3.1');
         [$client] = $this->cartWithCoupon();
         $deleted = $client->request('DELETE', '/wc/store/v1/cart/coupons');
         self::assertSame(200, $deleted->get_status(), wp_json_encode($deleted->get_data()));

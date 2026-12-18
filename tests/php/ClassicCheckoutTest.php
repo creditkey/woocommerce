@@ -138,7 +138,10 @@ final class ClassicCheckoutTest extends CkTestCase
 
         $this->runOrderPayAction($order, $customerId);
 
-        self::assertSame('Invalid payment method.', wc_get_notices('error')[0]['notice']);
+        $expectedNotice = version_compare(WC()->version, '11.4.0', '>=')
+            ? 'Please select a payment method.'
+            : 'Invalid payment method.';
+        self::assertSame($expectedNotice, wc_get_notices('error')[0]['notice']);
         self::assertSame([], CreditKeyFake::calls('/ecomm/begin_checkout'));
     }
 
@@ -212,7 +215,7 @@ final class ClassicCheckoutTest extends CkTestCase
             CreditKeyFake::script('/ecomm/begin_checkout', ['status' => 500, 'times' => 1]);
             $this->submitClassicCheckoutWithoutSuccessfulResult($this->classicCheckoutFields('94105'));
 
-            self::assertCount(1, $createdOrderIds);
+            self::assertCount(1, $createdOrderIds, wp_json_encode(wc_get_notices('error')));
             $failedOrder = wc_get_order($createdOrderIds[0]);
             $firstRequest = CreditKeyFake::calls('/ecomm/begin_checkout')[0]['body'];
             self::assertInstanceOf(WC_Order::class, $failedOrder);
