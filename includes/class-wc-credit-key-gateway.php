@@ -408,15 +408,24 @@ class WC_Credit_Key extends WC_Payment_Gateway
         $order_items     = [];
         foreach ($order->get_items() as $key => $item) {
             $product       = $item->get_product();
-            $product_id    = $product->get_id();
-            $product_name  = $product->get_name();
-            $product_price = $product->get_price();
-            $product_sku   = $product->get_sku();
             $product_qty   = intval($item->get_quantity());
+            if ($product) {
+                $product_id    = $product->get_id();
+                $product_name  = $product->get_name();
+                $product_price = $product->get_price();
+                $product_sku   = $product->get_sku();
+                $regular_price = $product->get_regular_price();
+            } else {
+                $product_id    = $item->get_variation_id() ?: $item->get_product_id();
+                $product_name  = $item->get_name();
+                $product_price = $product_qty > 0 ? (float) $item->get_subtotal() / $product_qty : 0;
+                $product_sku   = '';
+                $regular_price = $product_price;
+            }
             $order_items[] = new CartItem($product_id, $product_name, $product_price, $product_sku, $product_qty, null, null);
 
-            $total           += $product->get_regular_price() * $product_qty;
-            $discount_amount += ($product->get_regular_price() - $product_price) * $product_qty;
+            $total           += $regular_price * $product_qty;
+            $discount_amount += ($regular_price - $product_price) * $product_qty;
         }
         $total           = number_format($total, 2, '.', '');
         $discount_amount = number_format($discount_amount + $order->get_total_discount(), 2, '.', '');
@@ -791,7 +800,7 @@ class WC_Credit_Key extends WC_Payment_Gateway
     public function call_credit_key_order_cancel($order_id)
     {
         $order = wc_get_order($order_id);
-        if (!$order || $order->get_payment_method() != $this->id) {
+        if (!$order || $order->get_payment_method() != $this->id || $order->get_meta('ck_is_cancelled', true)) {
             return;
         }
 
