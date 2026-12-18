@@ -24,6 +24,31 @@ final class StoreApiOrderPayTest extends CkTestCase
         self::assertSame('125.50', CreditKeyFake::calls('/ecomm/begin_checkout')[0]['body']['charges']['grand_total']);
     }
 
+    public function test_paid_order_pay_is_rejected_without_starting_credit_key(): void
+    {
+        $customerId = $this->createCustomer();
+        $order = $this->createPendingOrder($customerId, '125.50');
+        $this->markPaid($order);
+
+        $response = (new StoreApiClient($customerId))->payForOrder($order->get_id());
+
+        self::assertGreaterThanOrEqual(400, $response->get_status());
+        self::assertArrayNotHasKey('redirect_url', $response->get_data()['payment_result'] ?? []);
+        self::assertSame([], CreditKeyFake::calls('/ecomm/begin_checkout'));
+    }
+
+    public function test_order_pay_by_another_customer_is_rejected_without_starting_credit_key(): void
+    {
+        $ownerId = $this->createCustomer();
+        $order = $this->createPendingOrder($ownerId, '125.50');
+
+        $response = (new StoreApiClient($this->createCustomer()))->payForOrder($order->get_id());
+
+        self::assertSame(403, $response->get_status());
+        self::assertArrayNotHasKey('redirect_url', $response->get_data()['payment_result'] ?? []);
+        self::assertSame([], CreditKeyFake::calls('/ecomm/begin_checkout'));
+    }
+
     private function createPendingOrder(int $customerId, string $price): WC_Order
     {
         $order = $this->createCreditKeyOrder();
