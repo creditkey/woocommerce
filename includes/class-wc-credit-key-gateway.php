@@ -1303,7 +1303,7 @@ class WC_Credit_Key extends WC_Payment_Gateway
     private function note_checkout_completion_hold($order, string $reason, string $detail = ''): void
     {
         $note = $reason === 'identity_conflict'
-            ? __('Credit Key completed checkout but reported a conflicting order identity. Contact Credit Key support to reconcile this attempt before retrying.', 'credit-key-payment-gateway')
+            ? __('Credit Key reported a conflicting order identity during checkout completion. Contact Credit Key support to reconcile this attempt before retrying.', 'credit-key-payment-gateway')
             : __('Credit Key checkout completion could not be verified. Contact Credit Key support to reconcile this attempt before retrying.', 'credit-key-payment-gateway');
         $order->add_order_note($detail === '' ? $note : $note . ' ' . $detail);
     }

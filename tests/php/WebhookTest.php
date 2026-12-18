@@ -529,6 +529,12 @@ final class WebhookTest extends CkTestCase
             'contradictory acknowledgement, lookup unavailable' => [
                 ['body' => ['success' => true, 'id' => 'ck_different']], 'identity_conflict', ['status' => 404],
             ],
+            'contradictory rejection, lookup unavailable' => [
+                ['body' => ['success' => false, 'id' => 'ck_different']], 'identity_conflict', ['status' => 404],
+            ],
+            'malformed rejection identity' => [
+                ['body' => ['success' => false, 'id' => []]], 'unknown_outcome',
+            ],
             'malformed conflict' => [['status' => 409, 'raw' => '{'], 'unknown_outcome'],
             'unrecognized conflict' => [
                 ['status' => 409, 'body' => ['success' => false, 'result' => 'other', 'id' => 'ck_123']], 'unknown_outcome',
@@ -585,7 +591,10 @@ final class WebhookTest extends CkTestCase
 
     public static function definitiveCompletionRejections(): array
     {
-        $responses = ['explicit rejection' => [['body' => ['success' => false]]]];
+        $responses = [
+            'legacy explicit rejection' => [['body' => ['success' => false]]],
+            'matching explicit rejection' => [['body' => ['success' => false, 'id' => 'ck_123']]],
+        ];
         foreach (['checkout_pending', 'checkout_not_completed', 'pay_now_pending', 'pay_now_not_completed'] as $result) {
             $responses[$result] = [['status' => 409, 'body' => ['success' => false, 'result' => $result, 'id' => 'ck_123']]];
         }

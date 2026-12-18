@@ -92,7 +92,7 @@
                 throw new UnknownOutcomeException('Credit Key returned an invalid checkout completion acknowledgement.');
             }
 
-            if ($success && property_exists($result, 'id')) {
+            if (property_exists($result, 'id')) {
                 if (!is_string($result->id) || trim($result->id) === '') {
                     throw new UnknownOutcomeException('Credit Key returned an invalid checkout completion identity.');
                 }
