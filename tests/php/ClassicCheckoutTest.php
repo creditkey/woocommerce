@@ -185,6 +185,112 @@ final class ClassicCheckoutTest extends CkTestCase
         self::assertSame([], CreditKeyFake::calls('/ecomm/begin_checkout'));
     }
 
+    public function test_signed_in_tax_exempt_customer_retry_after_address_save_uses_new_order_and_current_totals(): void
+    {
+        $previousCalculateTaxes = get_option('woocommerce_calc_taxes');
+        $previousInclusivePrices = get_option('woocommerce_prices_include_tax');
+        $rateId = $this->enableCaliforniaTax();
+        $customerId = $this->createCustomer(['user_email' => 'ada@example.invalid']);
+        wp_set_current_user($customerId);
+        $previousCustomer = WC()->customer;
+        $previousSessionCustomer = WC()->session->get('customer');
+        WC()->customer = new \WC_Customer($customerId, true);
+        $product = $this->createProduct(['regular_price' => '100.00', 'virtual' => true]);
+        $this->setCheckoutCart($product);
+
+        $createdOrderIds = [];
+        $captureOrder = static function (int $orderId) use (&$createdOrderIds): void {
+            $createdOrderIds[] = $orderId;
+        };
+        $captureResult = static function (array $result): array {
+            throw new CheckoutResultIntercept($result);
+        };
+        add_action('woocommerce_checkout_order_processed', $captureOrder);
+        add_filter('woocommerce_payment_successful_result', $captureResult, 10, 2);
+
+        try {
+            CreditKeyFake::script('/ecomm/begin_checkout', ['status' => 500, 'times' => 1]);
+            $this->submitClassicCheckoutWithoutSuccessfulResult($this->classicCheckoutFields('94105'));
+
+            self::assertCount(1, $createdOrderIds);
+            $failedOrder = wc_get_order($createdOrderIds[0]);
+            $firstRequest = CreditKeyFake::calls('/ecomm/begin_checkout')[0]['body'];
+            self::assertInstanceOf(WC_Order::class, $failedOrder);
+            self::assertFalse($failedOrder->is_paid());
+            self::assertSame('110.00', $this->displayedCartTotal());
+            self::assertSame($this->displayedCartTotal(), $firstRequest['charges']['grand_total']);
+            self::assertSame((string) $failedOrder->get_total(), $firstRequest['charges']['grand_total']);
+            self::assertSame((string) $failedOrder->get_order_number(), $firstRequest['remote_id']);
+
+            wc_clear_notices();
+            $addressSaveRedirect = $this->saveTaxExemptBillingAddress($customerId, '94105-1234');
+            wc_clear_notices();
+            WC()->customer = new \WC_Customer($customerId, true);
+            self::assertTrue(WC()->customer->get_is_vat_exempt());
+            WC()->cart->calculate_totals();
+
+            self::assertStringContainsString('edit-address', $addressSaveRedirect);
+            self::assertSame('94105-1234', (new \WC_Customer($customerId))->get_billing_postcode());
+            self::assertSame('100.00', $this->displayedCartTotal());
+
+            $result = $this->submitClassicCheckout($this->classicCheckoutFields('94105-1234'));
+            $displayedTotal = $this->displayedCartTotal();
+        } finally {
+            remove_action('woocommerce_checkout_order_processed', $captureOrder);
+            remove_filter('woocommerce_payment_successful_result', $captureResult, 10);
+            wc_clear_notices();
+            WC()->session->set('customer', $previousSessionCustomer);
+            WC()->customer = $previousCustomer;
+            \WC_Tax::_delete_tax_rate($rateId);
+            update_option('woocommerce_calc_taxes', $previousCalculateTaxes);
+            update_option('woocommerce_prices_include_tax', $previousInclusivePrices);
+        }
+
+        self::assertSame('success', $result['result']);
+        self::assertCount(2, $createdOrderIds);
+        self::assertNotSame($failedOrder->get_id(), $createdOrderIds[1]);
+        self::assertFalse(wc_get_order($failedOrder->get_id())->is_paid());
+
+        $retriedOrder = wc_get_order($createdOrderIds[1]);
+        $requests = CreditKeyFake::calls('/ecomm/begin_checkout');
+        $retryRequest = $requests[1]['body'];
+
+        self::assertInstanceOf(WC_Order::class, $retriedOrder);
+        self::assertCount(2, $requests);
+        self::assertSame((string) $retriedOrder->get_total(), $retryRequest['charges']['grand_total']);
+        self::assertSame($displayedTotal, $retryRequest['charges']['grand_total']);
+        self::assertSame((string) $retriedOrder->get_order_number(), $retryRequest['remote_id']);
+        self::assertSame($retriedOrder->get_id(), $this->returnUrlOrderId($retryRequest['return_url']));
+    }
+
+    public function test_order_pay_retry_uses_the_same_pending_order(): void
+    {
+        $customerId = $this->createCustomer();
+        $order = $this->createClassicOrder('100.00', $customerId);
+        CreditKeyFake::script('/ecomm/begin_checkout', ['status' => 500, 'times' => 1]);
+        $redirect = static function (string $location): string {
+            throw new RedirectIntercept($location);
+        };
+        add_filter('wp_redirect', $redirect);
+
+        try {
+            $this->runOrderPayAction($order, $customerId, ['payment_method' => 'credit_key']);
+            wc_clear_notices();
+
+            $location = $this->runOrderPayActionAndCaptureRedirect($order, $customerId, ['payment_method' => 'credit_key']);
+        } finally {
+            remove_filter('wp_redirect', $redirect);
+            wc_clear_notices();
+        }
+        $requests = CreditKeyFake::calls('/ecomm/begin_checkout');
+
+        self::assertSame('https://staging.creditkey.com/app/fake-checkout/2', $location);
+        self::assertCount(2, $requests);
+        self::assertSame($requests[0]['body']['remote_id'], $requests[1]['body']['remote_id']);
+        self::assertSame((string) $order->get_order_number(), $requests[1]['body']['remote_id']);
+        self::assertFalse(wc_get_order($order->get_id())->is_paid());
+    }
+
     private function createClassicOrder(string $price = '100.00', int $customerId = 0): WC_Order
     {
         $order = $this->createCreditKeyOrder();
@@ -213,6 +319,107 @@ final class ClassicCheckoutTest extends CkTestCase
         add_filter('woocommerce_is_checkout', '__return_true');
     }
 
+    private function enableCaliforniaTax(): int
+    {
+        update_option('woocommerce_calc_taxes', 'yes');
+        update_option('woocommerce_prices_include_tax', 'no');
+        return \WC_Tax::_insert_tax_rate([
+            'tax_rate_country' => 'US',
+            'tax_rate_state' => 'CA',
+            'tax_rate' => '10.0000',
+            'tax_rate_name' => 'California',
+            'tax_rate_priority' => 1,
+            'tax_rate_compound' => 0,
+            'tax_rate_shipping' => 1,
+            'tax_rate_order' => 1,
+            'tax_rate_class' => '',
+        ]);
+    }
+
+    private function classicCheckoutFields(string $postcode): array
+    {
+        return [
+            'billing_first_name' => 'Ada',
+            'billing_last_name' => 'Lovelace',
+            'billing_email' => 'ada@example.invalid',
+            'billing_address_1' => '12 St James Square',
+            'billing_city' => 'San Francisco',
+            'billing_state' => 'CA',
+            'billing_country' => 'US',
+            'billing_postcode' => $postcode,
+            'billing_phone' => '4155550100',
+        ];
+    }
+
+    private function displayedCartTotal(): string
+    {
+        $total = number_format((float) WC()->cart->get_total('edit'), 2, '.', '');
+        self::assertSame(wc_price($total), WC()->cart->get_total());
+        return $total;
+    }
+
+    private function saveTaxExemptBillingAddress(int $customerId, string $postcode): string
+    {
+        global $wp;
+
+        $originalPost = $_POST;
+        $originalRequest = $_REQUEST;
+        $originalQueryVars = $wp->query_vars;
+        $originalUser = get_current_user_id();
+        $markTaxExempt = static function (int $savedCustomerId) use ($customerId): void {
+            if ($savedCustomerId === $customerId) {
+                $sessionCustomer = new \WC_Customer($savedCustomerId, true);
+                $sessionCustomer->set_is_vat_exempt(true);
+                $sessionCustomer->save();
+            }
+        };
+        $captureRedirect = static function (string $location): string {
+            throw new RedirectIntercept($location);
+        };
+        $location = '';
+
+        wp_set_current_user($customerId);
+        $wp->query_vars['edit-address'] = 'billing';
+        $_POST = [
+            'action' => 'edit_address',
+            'woocommerce-edit-address-nonce' => wp_create_nonce('woocommerce-edit_address'),
+            'billing_first_name' => 'Ada',
+            'billing_last_name' => 'Lovelace',
+            'billing_email' => 'ada@example.invalid',
+            'billing_address_1' => '12 St James Square',
+            'billing_city' => 'San Francisco',
+            'billing_state' => 'CA',
+            'billing_country' => 'US',
+            'billing_postcode' => $postcode,
+            'billing_phone' => '4155550100',
+        ];
+        $_REQUEST = $_POST;
+        add_action('woocommerce_customer_save_address', $markTaxExempt);
+        add_filter('wp_redirect', $captureRedirect);
+
+        try {
+            \WC_Form_Handler::save_address();
+        } catch (RedirectIntercept $intercept) {
+            $location = $intercept->location;
+        } finally {
+            remove_action('woocommerce_customer_save_address', $markTaxExempt);
+            remove_filter('wp_redirect', $captureRedirect);
+            $_POST = $originalPost;
+            $_REQUEST = $originalRequest;
+            $wp->query_vars = $originalQueryVars;
+            wp_set_current_user($originalUser);
+        }
+
+        return $location;
+    }
+
+    private function returnUrlOrderId(string $returnUrl): int
+    {
+        parse_str((string) wp_parse_url($returnUrl, PHP_URL_QUERY), $parameters);
+
+        return (int) ($parameters['order_id'] ?? 0);
+    }
+
     private function submitClassicCheckout(array $fields): array
     {
         $originalPost = $_POST;
@@ -232,7 +439,30 @@ final class ClassicCheckoutTest extends CkTestCase
             $_REQUEST = $originalRequest;
         }
 
-        self::fail('The checkout response was not intercepted.');
+        $notices = array_map(static function (array $notice): string {
+            return wp_strip_all_tags($notice['notice']);
+        }, wc_get_notices('error'));
+        self::fail('The checkout response was not intercepted. Notices: ' . implode(' | ', $notices));
+    }
+
+    private function submitClassicCheckoutWithoutSuccessfulResult(array $fields): void
+    {
+        $originalPost = $_POST;
+        $originalRequest = $_REQUEST;
+        $_POST = array_replace([
+            'payment_method' => 'credit_key',
+            'woocommerce-process-checkout-nonce' => wp_create_nonce('woocommerce-process_checkout'),
+        ], $fields);
+        $_REQUEST = $_POST;
+
+        try {
+            WC()->checkout()->process_checkout();
+        } catch (CheckoutResultIntercept $intercept) {
+            self::fail('The scripted Credit Key failure unexpectedly produced a successful checkout result.');
+        } finally {
+            $_POST = $originalPost;
+            $_REQUEST = $originalRequest;
+        }
     }
 
     private function setOrderPayContext(WC_Order $order): void
