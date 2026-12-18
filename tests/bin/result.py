@@ -35,14 +35,16 @@ def php_report(directory, status, phase):
         return {"status": "failed", "tests": 0, "failures": 0, "skipped": [],
                 "reason": "PHPUnit ran no tests."}
     reasons = skip_reasons(directory / "php.teamcity")
+    failures = sum(any(case.find(tag) is not None for tag in ("failure", "error", "warning")) for case in cases)
+    skipped = [
+        {"test": case.get("name"), "reason": reasons.get(case.get("name"), "No reason supplied")}
+        for case in cases if case.find("skipped") is not None
+    ]
     return {
-        "status": "failed" if phase == "php" and status else "passed",
+        "status": "failed" if (phase == "php" and status) or failures or len(skipped) == len(cases) else "passed",
         "tests": len(cases),
-        "failures": sum(any(case.find(tag) is not None for tag in ("failure", "error", "warning")) for case in cases),
-        "skipped": [
-            {"test": case.get("name"), "reason": reasons.get(case.get("name"), "No reason supplied")}
-            for case in cases if case.find("skipped") is not None
-        ],
+        "failures": failures,
+        "skipped": skipped,
     }
 
 
@@ -60,12 +62,14 @@ def browser_report(directory, status, phase):
     if not cases:
         return {"status": "failed", "tests": 0, "failures": 0, "skipped": [],
                 "reason": "Playwright ran no tests."}
+    failures = sum(any(case.find(tag) is not None for tag in ("failure", "error")) for case in cases)
+    skipped = [{"test": case.get("name"), "reason": "No reason supplied"}
+               for case in cases if case.find("skipped") is not None]
     return {
-        "status": "failed" if phase == "browser" and status else "passed",
+        "status": "failed" if (phase == "browser" and status) or failures or len(skipped) == len(cases) else "passed",
         "tests": len(cases),
-        "failures": sum(any(case.find(tag) is not None for tag in ("failure", "error")) for case in cases),
-        "skipped": [{"test": case.get("name"), "reason": "No reason supplied"}
-                    for case in cases if case.find("skipped") is not None],
+        "failures": failures,
+        "skipped": skipped,
     }
 
 

@@ -75,6 +75,62 @@ final class RefundTest extends CkTestCase
         self::assertSame($prior, $this->refundState(wc_get_order($order->get_id())));
     }
 
+    /** @dataProvider ambiguousRefunds */
+    public function test_unknown_outcome_blocks_both_paths_until_reconciled(bool $statusDriven, array $response): void
+    {
+        $order = $this->refundableOrder();
+        $orderId = $order->get_id();
+        $expected = $statusDriven ? 100.0 : 40.0;
+        CreditKeyFake::script('/ecomm/refund', $response);
+
+        if ($statusDriven) {
+            $this->gateway()->call_credit_key_order_refund($orderId);
+        } else {
+            $result = $this->refund($order, 40);
+            self::assertWPError($result);
+            self::assertStringContainsString('Contact Credit Key', $result->get_error_message());
+        }
+
+        $saved = wc_get_order($orderId);
+        self::assertSame($expected, (float) $saved->get_meta('_ck_refund_pending_review'));
+        self::assertSame(0.0, (float) $saved->get_meta('ck_refunded_amount'));
+        self::assertCount(0, $saved->get_refunds());
+        $notes = wc_get_order_notes(['order_id' => $orderId]);
+        self::assertStringContainsString('Contact Credit Key', implode("\n", array_column($notes, 'content')));
+
+        self::assertWPError($this->refund($saved, 40));
+        $this->gateway()->call_credit_key_order_refund($orderId);
+        self::assertCount(1, CreditKeyFake::calls('/ecomm/refund'));
+
+        $saved->update_meta_data('ck_refunded_amount', $expected);
+        $saved->update_meta_data('ck_is_refunded', $statusDriven);
+        $saved->delete_meta_data('_ck_refund_pending_review');
+        $saved->save_meta_data();
+        $this->gateway()->call_credit_key_order_refund($orderId);
+        $this->assertRefunds($order, $statusDriven ? [100.0] : [40.0, 60.0], true);
+    }
+
+    public static function ambiguousRefunds(): array
+    {
+        return [
+            'direct timeout after headers' => [false, ['status' => 200, 'curl_error' => 'Operation timed out']],
+            'status refund timeout before headers' => [true, ['status' => 0, 'curl_error' => 'Operation timed out']],
+            'status refund server error' => [true, ['status' => 500]],
+        ];
+    }
+
+    public function test_definite_rejection_does_not_block_corrected_refund(): void
+    {
+        $order = $this->refundableOrder();
+        CreditKeyFake::script('/ecomm/refund', ['status' => 400]);
+
+        self::assertWPError($this->refund($order, 40));
+        self::assertSame('', wc_get_order($order->get_id())->get_meta('_ck_refund_pending_review'));
+        self::assertInstanceOf(\WC_Order_Refund::class, $this->refund($order, 30));
+        self::assertSame(30.0, (float) wc_get_order($order->get_id())->get_meta('ck_refunded_amount'));
+        self::assertCount(2, CreditKeyFake::calls('/ecomm/refund'));
+    }
+
     public function test_manual_refund_to_full_follows_established_policy(): void
     {
         $order = $this->refundableOrder();

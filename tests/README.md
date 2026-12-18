@@ -32,7 +32,8 @@ cover the target pair, `o1` is the older pair, `a1`/`a2` select the
 SHA-256-pinned WordPress.org artifact and the `smoke` group, and `x1`/`x2`
 are conditional. The single-cell runner defaults to PHP; `--suite all`
 requires every suite listed for that cell. Missing suites fail rather than
-reporting a pass. Run a
+reporting a pass, as do reports with only skipped tests. Run the runner checks
+locally with `python3 tests/bin/test_harness.py`. Run a
 matrix group with `tests/bin/matrix.sh gating|record|prerelease|all`.
 
 The image build fetches the matching core, WooCommerce and WordPress PHPUnit

@@ -97,7 +97,9 @@
                 $errorMessage .= ': ' . substr($response, 0, 500);
             }
 
-            if ($status == 401)
+            if ($response === false || $status >= 500)
+                throw new \CreditKey\Exceptions\UnknownOutcomeException($errorMessage);
+            else if ($status == 401)
                 throw new \CreditKey\Exceptions\ApiUnauthorizedException($errorMessage);
             else if ($status == 404)
                 throw new \CreditKey\Exceptions\NotFoundException($errorMessage);

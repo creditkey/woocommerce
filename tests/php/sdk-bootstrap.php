@@ -17,6 +17,7 @@ foreach ([
     'Exceptions/InvalidRequestException.php',
     'Exceptions/NotFoundException.php',
     'Exceptions/OperationErrorException.php',
+    'Exceptions/UnknownOutcomeException.php',
     'Models/Address.php',
     'Models/CartItem.php',
     'Models/Charges.php',

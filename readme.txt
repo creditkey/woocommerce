@@ -17,7 +17,7 @@ Your B2B buyers are managing rising costs, tighter margins, and cash flow gaps, 
 ✅ **Credit Decisions in Seconds**: buyers get a real-time decision on a line of credit up to $50,000, without leaving the purchase flow.
 ✅ **Bigger Orders, More Sales**: more spending power for your buyers means bigger orders for you, with stalled carts becoming orders.
 ✅ **We Do the Heavy Lifting**: Credit Key assumes the credit risk and handles underwriting, approvals, and collections. You're paid in as little as 48 hours; the risk stays with us.
-✅ **Embedded Checkout Experience**: buyers resolve payment at checkout without leaving your store.
+✅ **Hosted Checkout Experience**: buyers complete payment on Credit Key's checkout page and return to your store.
 ✅ **Simpler Receivables**: faster payments, less manual invoicing, and easier reconciliation, with no terms program for your team to chase.
 
 Credit Key is not a bank. Business-purpose loans made by Lead Bank, subject to credit approval.
@@ -61,6 +61,12 @@ MANUAL INSTALLATION:
 5) Open the settings page for WooCommerce and click the «Payments» tab.
 6) Click on the Credit Key link from the available Payments Options
 7) Configure your Credit Key Payment Gateway settings.
+
+== Frequently Asked Questions ==
+
+= What should I do if a Credit Key refund is on hold? =
+
+Do not retry the refund. Open the WooCommerce order and give Credit Key support the Credit Key order ID, amount, and time shown in the private order note. Ask support to confirm whether that specific refund was applied or definitively did not execute. If the outcome is still uncertain, leave the hold in place. Once confirmed, have your site administrator reconcile the order before retrying or recording a manual refund.
 
 == Changelog ==
 

@@ -24,7 +24,7 @@ services:
         WC_RELEASE: ${WC_VERSION:?use tests/bin/run.sh}
         CK_PLUGIN_SOURCE: ${CK_PLUGIN_SOURCE:?use tests/bin/run.sh}
         CK_ZIP_SHA256: ${CK_ZIP_SHA256:-}
-    command: [bash, -c, 'if [[ ${CK_BROWSER_SERVER:-0} == 1 ]]; then bash /workspace/tests/bin/provision.sh; fi; exec apache2-foreground']
+    command: [bash, -c, 'if [[ ${CK_BROWSER_SERVER:-0} == 1 ]]; then bash /workspace/tests/bin/provision.sh || exit $?; fi; exec apache2-foreground']
     environment:
       WP_VERSION: ${WP_VERSION}
       WC_VERSION: ${WC_VERSION}

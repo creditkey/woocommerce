@@ -44,12 +44,12 @@ if ( class_exists( 'Automattic\\WooCommerce\\Blocks\\Payments\\Integrations\\Abs
 
             return [
                 'title'       => '',
-                'ariaLabel'   => __( 'Credit Key', 'credit_key' ),
+                'ariaLabel'   => __( 'Credit Key', 'credit-key-payment-gateway' ),
                 'description' => $description,
                 'isEligible'  => $is_eligible,
                 'minCheckout' => isset( $this->settings['min_checkout'] ) ? (float) $this->settings['min_checkout'] : 0,
                 'icon'        => Main::$plugin_url . 'assets/images/credit-key-payment-method-new-logo.svg',
-                'buttonLabel' => __( 'Continue with Credit Key', 'credit_key' ),
+                'buttonLabel' => __( 'Continue with Credit Key', 'credit-key-payment-gateway' ),
             ];
         }
 

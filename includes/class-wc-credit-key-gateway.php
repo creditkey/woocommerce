@@ -2,6 +2,7 @@
 
 use CreditKey\Api;
 use CreditKey\Checkout;
+use CreditKey\Exceptions\UnknownOutcomeException;
 use CreditKey\Main;
 use CreditKey\Models\Address;
 use CreditKey\Models\CartItem;
@@ -53,10 +54,10 @@ class WC_Credit_Key extends WC_Payment_Gateway
     public function __construct()
     {
         $this->id                 = Main::$gateway_id;
-        $this->method_title       = esc_html__('Credit Key', 'credit_key');
-        $this->method_description = esc_html__('Flexible B2B Financing for Your Customers', 'credit_key');
+        $this->method_title       = esc_html__('Credit Key', 'credit-key-payment-gateway');
+        $this->method_description = esc_html__('Flexible B2B Financing for Your Customers', 'credit-key-payment-gateway');
         $this->supports           = ['products', 'refunds'];
-        $this->order_button_text  = __('Continue with Credit Key', 'credit_key');
+        $this->order_button_text  = __('Continue with Credit Key', 'credit-key-payment-gateway');
 
         // Method with all the options fields
         $this->init_form_fields();
@@ -144,92 +145,92 @@ class WC_Credit_Key extends WC_Payment_Gateway
     {
         $this->form_fields = [
             'enabled'      => [
-                'title'       => esc_html__('Enable Credit Key Payment Gateway', 'credit_key'),
-                'label'       => esc_html__('Enable/Disable', 'credit_key'),
+                'title'       => esc_html__('Enable Credit Key Payment Gateway', 'credit-key-payment-gateway'),
+                'label'       => esc_html__('Enable/Disable', 'credit-key-payment-gateway'),
                 'type'        => 'checkbox',
                 'description' => '',
                 'default'     => 'no'
             ],
             'description'  => [
-                'title'       => esc_html__('Payment Method Description', 'credit_key'),
+                'title'       => esc_html__('Payment Method Description', 'credit-key-payment-gateway'),
                 'type'        => 'textarea',
-                'description' => esc_html__('Description under payment method in checkout.', 'credit_key'),
-                'default'     => esc_html__('Pay the order via Secret Key payment gateway.', 'credit_key'),
+                'description' => esc_html__('Description under payment method in checkout.', 'credit-key-payment-gateway'),
+                'default'     => esc_html__('Pay the order via Secret Key payment gateway.', 'credit-key-payment-gateway'),
             ],
             'min_checkout' => [
-                'title'       => esc_html__('Minimum Order Amount', 'credit_key'),
-                'label'       => esc_html__('Show/Hide', 'credit_key'),
+                'title'       => esc_html__('Minimum Order Amount', 'credit-key-payment-gateway'),
+                'label'       => esc_html__('Show/Hide', 'credit-key-payment-gateway'),
                 'type'        => 'number',
                 'description' => 'The minimum order amount to offer Credit Key as a payment method in checkout.',
                 'default'     => 0
             ],
             'is_test'      => [
-                'title'       => esc_html__('API Mode', 'credit_key'),
-                'label'       => esc_html__('Staging', 'credit_key'),
+                'title'       => esc_html__('API Mode', 'credit-key-payment-gateway'),
+                'label'       => esc_html__('Staging', 'credit-key-payment-gateway'),
                 'type'        => 'checkbox',
                 'description' => '',
                 'default'     => 'no'
             ],
             'public_key'   => [
-                'title' => esc_html__('Production Public Key', 'credit_key'),
+                'title' => esc_html__('Production Public Key', 'credit-key-payment-gateway'),
                 'type'  => 'text',
             ],
 
             'test_public_key' => [
-                'title' => esc_html__('Staging Public Key', 'credit_key'),
+                'title' => esc_html__('Staging Public Key', 'credit-key-payment-gateway'),
                 'type'  => 'text',
             ],
 
             'shared_secret' => [
-                'title' => esc_html__('Production Shared Secret', 'credit_key'),
+                'title' => esc_html__('Production Shared Secret', 'credit-key-payment-gateway'),
                 'type'  => 'text',
             ],
 
             'test_shared_secret'             => [
-                'title' => esc_html__('Staging Shared Secret', 'credit_key'),
+                'title' => esc_html__('Staging Shared Secret', 'credit-key-payment-gateway'),
                 'type'  => 'text',
             ],
             'awaiting_status' => [
-                'title'       => esc_html__('Order Status While Awaiting Credit Key', 'credit_key'),
-                'description' => esc_html__('Status of an order after the customer is sent to Credit Key and before the application is approved.', 'credit_key'),
+                'title'       => esc_html__('Order Status While Awaiting Credit Key', 'credit-key-payment-gateway'),
+                'description' => esc_html__('Status of an order after the customer is sent to Credit Key and before the application is approved.', 'credit-key-payment-gateway'),
                 'type'        => 'select',
                 'default'     => 'pending',
                 'options'     => $this->awaiting_status_options(),
             ],
             'product_page'                   => [
-                'title'       => esc_html__('Show Credit Key on product pages', 'credit_key'),
-                'label'       => esc_html__('Show the Credit Key under price label in product pages', 'credit_key'),
+                'title'       => esc_html__('Show Credit Key on product pages', 'credit-key-payment-gateway'),
+                'label'       => esc_html__('Show the Credit Key under price label in product pages', 'credit-key-payment-gateway'),
                 'type'        => 'checkbox',
                 'description' => '',
                 'default'     => 'no'
             ],
             'promo_message_product_selector' => [
-                'title'       => esc_html__('Custom selector for promo message on product page', 'credit_key'),
+                'title'       => esc_html__('Custom selector for promo message on product page', 'credit-key-payment-gateway'),
                 'type'        => 'text',
                 'description' => '',
             ],
             'min_product'                    => [
-                'title'       => esc_html__('Minimum Product Price', 'credit_key'),
-                'label'       => esc_html__('Show/Hide', 'credit_key'),
+                'title'       => esc_html__('Minimum Product Price', 'credit-key-payment-gateway'),
+                'label'       => esc_html__('Show/Hide', 'credit-key-payment-gateway'),
                 'type'        => 'number',
                 'description' => 'The minimum price for a product where the promotion should be displayed (in dollars).',
                 'default'     => 0
             ],
             'cart_page'                      => [
-                'title'       => esc_html__('Show Credit Key on Cart Page', 'credit_key'),
-                'label'       => esc_html__('Show the Credit Key under cart total on cart page', 'credit_key'),
+                'title'       => esc_html__('Show Credit Key on Cart Page', 'credit-key-payment-gateway'),
+                'label'       => esc_html__('Show the Credit Key under cart total on cart page', 'credit-key-payment-gateway'),
                 'type'        => 'checkbox',
                 'description' => '',
                 'default'     => 'no'
             ],
             'promo_message_cart_selector'    => [
-                'title'       => esc_html__('Custom selector for promo message on cart page', 'credit_key'),
+                'title'       => esc_html__('Custom selector for promo message on cart page', 'credit-key-payment-gateway'),
                 'type'        => 'text',
                 'description' => '',
             ],
             'min_cart'                       => [
-                'title'       => esc_html__('Minimum Cart Total', 'credit_key'),
-                'label'       => esc_html__('Show/Hide', 'credit_key'),
+                'title'       => esc_html__('Minimum Cart Total', 'credit-key-payment-gateway'),
+                'label'       => esc_html__('Show/Hide', 'credit-key-payment-gateway'),
                 'type'        => 'number',
                 'description' => 'The minimum cart total where the promotion should be displayed (in dollars).',
                 'default'     => 0
@@ -255,8 +256,8 @@ class WC_Credit_Key extends WC_Payment_Gateway
                 ]
             ],
             'logging'                        => [
-                'title'       => esc_html__('Enable logging', 'credit_key'),
-                'label'       => esc_html__('Enable/Disable', 'credit_key'),
+                'title'       => esc_html__('Enable logging', 'credit-key-payment-gateway'),
+                'label'       => esc_html__('Enable/Disable', 'credit-key-payment-gateway'),
                 'type'        => 'checkbox',
                 'description' => '',
                 'default'     => 'no'
@@ -528,13 +529,13 @@ class WC_Credit_Key extends WC_Payment_Gateway
         );
 
         if (!is_string($customerCheckoutUrl) || trim($customerCheckoutUrl) === '') {
-            throw new Exception(__('Credit Key could not start checkout. Please try again.', 'credit_key'));
+            throw new Exception(__('Credit Key could not start checkout. Please try again.', 'credit-key-payment-gateway'));
         }
 
         $awaiting_status = $this->awaiting_status();
         $order->update_meta_data('ck_awaiting_status', $awaiting_status);
         if (!$order->is_paid() && !$order->has_status(['cancelled', 'refunded', $awaiting_status]) && !$this->is_returned_order($order)) {
-            $order->update_status($awaiting_status, __('Customer sent to Credit Key.', 'credit_key'));
+            $order->update_status($awaiting_status, __('Customer sent to Credit Key.', 'credit-key-payment-gateway'));
         } else {
             $order->save();
         }
@@ -558,22 +559,41 @@ class WC_Credit_Key extends WC_Payment_Gateway
             $is_confirmed = $order ? $order->get_meta('ck_is_confirmed', true) : '';
 
             if ($is_confirmed) {
-                Api::configure($this->api_url, $this->public_key, $this->shared_secret);
-                $refund_order = Orders::refund($ck_order_id, $amount);
-                if ($order) {
-                    $total_refunded = (float) $order->get_meta('ck_refunded_amount', true) + (float) $amount;
-                    $order_total = (float) $order->get_total();
-                    $order->update_meta_data('ck_refunded_amount', $total_refunded);
-                    $order->update_meta_data('ck_is_refunded', $total_refunded >= $order_total);
-                    $order->save();
-                }
-
-                return true;
+                return $this->send_credit_key_refund($order, $ck_order_id, $amount);
             } else {
                 return false;
             }
 
         }
+    }
+
+    private function send_credit_key_refund($order, $ck_order_id, $amount)
+    {
+        $message = __('A previous Credit Key refund may have been processed. Contact Credit Key support to confirm the outcome before retrying.', 'credit-key-payment-gateway');
+        if ($order->get_meta('_ck_refund_pending_review', true) !== '') {
+            return new WP_Error('credit_key_refund_pending_review', $message);
+        }
+
+        Api::configure($this->api_url, $this->public_key, $this->shared_secret);
+        try {
+            Orders::refund($ck_order_id, $amount);
+        } catch (UnknownOutcomeException $error) {
+            $order->update_meta_data('_ck_refund_pending_review', $amount);
+            $order->save_meta_data();
+            $order->add_order_note(sprintf(
+                __('Credit Key could not confirm the outcome of a refund for %1$s (Credit Key order %2$s).', 'credit-key-payment-gateway'),
+                wc_format_decimal($amount, wc_get_price_decimals()),
+                $ck_order_id
+            ) . ' ' . $message);
+            return new WP_Error('credit_key_refund_pending_review', $message);
+        }
+
+        $total_refunded = (float) $order->get_meta('ck_refunded_amount', true) + (float) $amount;
+        $order->update_meta_data('ck_refunded_amount', $total_refunded);
+        $order->update_meta_data('ck_is_refunded', $total_refunded >= (float) $order->get_total());
+        $order->save_meta_data();
+
+        return true;
     }
 
     public function webhook() {
@@ -782,7 +802,7 @@ class WC_Credit_Key extends WC_Payment_Gateway
                     wp_safe_redirect(wc_get_checkout_url());
                     exit;
                 }
-                $order->add_order_note(esc_html__('Order paid via Credit Key.', 'credit_key'), 1);
+                $order->add_order_note(esc_html__('Order paid via Credit Key.', 'credit-key-payment-gateway'), 1);
                 $order->update_meta_data('ck_checkout_completed', true);
                 $order->save();
                 $this->log_debug([
@@ -823,7 +843,7 @@ class WC_Credit_Key extends WC_Payment_Gateway
                 exit;
 
             } else {
-                $note = __('Credit Key could not complete checkout.', 'credit_key');
+                $note = __('Credit Key could not complete checkout.', 'credit-key-payment-gateway');
                 $order->add_order_note($completion_error === '' ? $note : $note . ' ' . $completion_error);
                 $this->log_debug([
                     'action'      => 'credit_key_webhook_redirect',
@@ -953,10 +973,8 @@ class WC_Credit_Key extends WC_Payment_Gateway
                     $remaining_refund_amount = max(0, $target_refund_amount - $refunded_amount);
 
                     if (!$is_refunded && $remaining_refund_amount > 0) {
-                        Api::configure($this->api_url, $this->public_key, $this->shared_secret);
-                        Orders::refund($ck_order_id, $remaining_refund_amount);
-                        $refunded_amount += $remaining_refund_amount;
-                        $order->update_meta_data('ck_refunded_amount', $refunded_amount);
+                        $this->send_credit_key_refund($order, $ck_order_id, $remaining_refund_amount);
+                        return;
                     }
                 }
                 $order_total = (float) $order->get_total();
@@ -1102,7 +1120,7 @@ class WC_Credit_Key extends WC_Payment_Gateway
     public function change_gateway_icon($icon, $gateway_id)
     {
         if ($gateway_id === Main::$gateway_id) {
-            $icon = '<img src="' . Main::$plugin_url . 'assets/images/credit-key-payment-method-new-logo.svg' . '" alt="' . __('Pay with Credit Key', 'credit_key') . '"> ';
+            $icon = '<img src="' . Main::$plugin_url . 'assets/images/credit-key-payment-method-new-logo.svg' . '" alt="' . __('Pay with Credit Key', 'credit-key-payment-gateway') . '"> ';
         }
         return $icon;
     }
