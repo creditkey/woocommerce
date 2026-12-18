@@ -119,6 +119,51 @@ final class StoreApiCheckoutTest extends CkTestCase
         return ['missing' => [''], 'unknown' => ['unknown_test_gateway']];
     }
 
+    /** @dataProvider invalidAddresses */
+    public function test_invalid_address_is_rejected_without_payment(string $field, string $value): void
+    {
+        $client = new StoreApiClient($this->createCustomer());
+        $product = $this->createProduct(['virtual' => true]);
+        self::assertSame(201, $client->addToCart($product->get_id())->get_status());
+        $address = [
+            'first_name' => 'Test', 'last_name' => 'Customer', 'address_1' => '100 Main St',
+            'city' => 'San Francisco', 'state' => 'CA', 'postcode' => '94105', 'country' => 'US',
+            'email' => 'customer@example.invalid', 'phone' => '4155550100',
+        ];
+        $address[$field] = $value;
+
+        $response = $client->checkout(['billing_address' => $address]);
+
+        self::assertGreaterThanOrEqual(400, $response->get_status());
+        self::assertLessThan(500, $response->get_status());
+        self::assertArrayNotHasKey('redirect_url', $response->get_data()['payment_result'] ?? []);
+        self::assertSame([], CreditKeyFake::calls('/ecomm/begin_checkout'));
+    }
+
+    public static function invalidAddresses(): array
+    {
+        return ['country' => ['country', 'ZZ'], 'state' => ['state', 'ZZ'], 'postcode' => ['postcode', 'not-a-zip']];
+    }
+
+    public function test_invalid_quantity_is_rejected_then_accepted_quantity_drives_charge(): void
+    {
+        $client = new StoreApiClient($this->createCustomer());
+        $product = $this->createProduct(['virtual' => true]);
+        $rejected = $client->request('POST', '/wc/store/v1/cart/add-item', [
+            'id' => $product->get_id(), 'quantity' => 'invalid',
+        ]);
+        self::assertSame(400, $rejected->get_status());
+        self::assertSame([], CreditKeyFake::calls('/ecomm/begin_checkout'));
+        self::assertSame(201, $client->addToCart($product->get_id())->get_status());
+
+        $checkout = $client->checkout(['expected_total' => '10000']);
+
+        self::assertSame(200, $checkout->get_status(), wp_json_encode($checkout->get_data()));
+        $calls = CreditKeyFake::calls('/ecomm/begin_checkout');
+        self::assertCount(1, $calls);
+        self::assertSame('100.00', $calls[0]['body']['charges']['grand_total']);
+    }
+
     public function test_checkout_only_begins_checkout_without_other_remote_writes(): void
     {
         $product = $this->createProduct(['regular_price' => '100.00']);

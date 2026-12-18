@@ -37,6 +37,41 @@ final class StoreApiOrderPayTest extends CkTestCase
         self::assertSame([], CreditKeyFake::calls('/ecomm/begin_checkout'));
     }
 
+    public function test_draft_order_pay_is_rejected_without_starting_credit_key(): void
+    {
+        $customerId = $this->createCustomer();
+        $order = $this->createPendingOrder($customerId, '125.50');
+        $order->update_status('checkout-draft');
+
+        $response = (new StoreApiClient($customerId))->payForOrder($order->get_id());
+
+        self::assertGreaterThanOrEqual(400, $response->get_status());
+        self::assertArrayNotHasKey('redirect_url', $response->get_data()['payment_result'] ?? []);
+        self::assertSame([], CreditKeyFake::calls('/ecomm/begin_checkout'));
+    }
+
+    public function test_order_pay_reuses_order_when_shopper_returns_without_payment(): void
+    {
+        $customerId = $this->createCustomer();
+        $order = $this->createPendingOrder($customerId, '125.50');
+        $client = new StoreApiClient($customerId);
+        $first = $client->payForOrder($order->get_id());
+        self::assertSame(200, $first->get_status(), wp_json_encode($first->get_data()));
+        $begin = CreditKeyFake::calls('/ecomm/begin_checkout');
+        self::assertCount(1, $begin);
+        self::assertSame($order->get_checkout_payment_url(), $begin[0]['body']['cancel_url']);
+        self::assertFalse(wc_get_order($order->get_id())->is_paid());
+
+        $retry = $client->payForOrder($order->get_id());
+
+        self::assertSame(200, $retry->get_status(), wp_json_encode($retry->get_data()));
+        $begin = CreditKeyFake::calls('/ecomm/begin_checkout');
+        self::assertCount(2, $begin);
+        self::assertSame((string) $order->get_order_number(), $begin[0]['body']['remote_id']);
+        self::assertSame($begin[0]['body']['remote_id'], $begin[1]['body']['remote_id']);
+        self::assertSame('125.50', $begin[1]['body']['charges']['grand_total']);
+    }
+
     public function test_order_pay_by_another_customer_is_rejected_without_starting_credit_key(): void
     {
         $ownerId = $this->createCustomer();
