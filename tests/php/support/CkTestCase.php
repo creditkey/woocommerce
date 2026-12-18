@@ -13,11 +13,29 @@ require_once __DIR__ . '/GatewaySettings.php';
 
 abstract class CkTestCase extends \WP_UnitTestCase
 {
+    private $initialQueryVars;
+    private $initialUserId;
+
     public function set_up()
     {
         parent::set_up();
+        global $wp;
+
+        $this->initialQueryVars = $wp->query_vars;
+        $this->initialUserId = get_current_user_id();
         CreditKeyFake::reset();
         $this->configureGateway();
+    }
+
+    public function tear_down()
+    {
+        global $wp;
+
+        $wp->query_vars = $this->initialQueryVars;
+        wp_set_current_user($this->initialUserId);
+        remove_filter('woocommerce_is_checkout', '__return_true');
+        remove_filter('woocommerce_is_checkout_pay_page', '__return_true');
+        parent::tear_down();
     }
 
     protected function gateway(): WC_Credit_Key

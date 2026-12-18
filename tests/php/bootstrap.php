@@ -14,6 +14,7 @@ if (!class_exists('WC_Credit_Key') || !function_exists('WC')) {
 }
 
 WC()->payment_gateways();
+rest_get_server();
 foreach (['CkTestCase', 'StoreApiClient', 'WebhookRunner', 'DeprecationRecorder'] as $helper) {
     require_once __DIR__ . '/support/' . $helper . '.php';
 }
