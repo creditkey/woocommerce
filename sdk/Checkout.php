@@ -1,6 +1,7 @@
 <?php
     namespace CreditKey;
     use \CreditKey\Api;
+    use CreditKey\Exceptions\UnknownOutcomeException;
 
     final class Checkout
     {
@@ -72,7 +73,13 @@
             self::log('checkout.complete.request', array('payload' => $formData));
 
             $result = \CreditKey\Api::post('/ecomm/complete_checkout', $formData);
-            $success = isset($result->success) && filter_var($result->success, FILTER_VALIDATE_BOOLEAN);
+            $acknowledgement = $result->success ?? null;
+            $success = is_scalar($acknowledgement) && $acknowledgement !== ''
+                ? filter_var($acknowledgement, FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE)
+                : null;
+            if ($success === null || (is_string($acknowledgement) && trim($acknowledgement) === '')) {
+                throw new UnknownOutcomeException('Credit Key returned an invalid checkout completion acknowledgement.');
+            }
 
             self::log('checkout.complete.response', array(
                 'success' => $success,

@@ -501,6 +501,9 @@ class WC_Credit_Key extends WC_Payment_Gateway
     private function begin_payment($order_id)
     {
         $order = $this->read_checkout_order((int) $order_id);
+        if ($order && $order->get_meta('ck_checkout_completion_hold', true)) {
+            throw new Exception(__('This payment needs reconciliation. Please contact Credit Key support before trying again.', 'credit-key-payment-gateway'));
+        }
         if ($order && (string) $order->get_meta('ck_remote_completion_id', true) !== '') {
             throw new Exception(__('Credit Key has already completed this payment. Please return from the original checkout or contact support to finish the order instead of trying again.', 'credit-key-payment-gateway'));
         }
@@ -793,11 +796,15 @@ class WC_Credit_Key extends WC_Payment_Gateway
             } else {
                 try {
                     $complete_checkout = Checkout::completeCheckout($ck_order_id);
+                } catch (UnknownOutcomeException $e) {
+                    $this->lets_log($e);
+                    $this->hold_checkout_completion($order, $ck_order_id, 'unknown_outcome', $this->checkout_failure_detail($e));
+                    wp_safe_redirect(wc_get_checkout_url());
+                    exit;
                 } catch (Throwable $e) {
                     $this->lets_log($e);
                     $complete_checkout = false;
-                    $credentials = array_filter([$this->public_key, $this->shared_secret]);
-                    $completion_error = sanitize_text_field(str_replace($credentials, '[redacted]', $e->getMessage()));
+                    $completion_error = $this->checkout_failure_detail($e);
                 }
             }
 
@@ -811,7 +818,7 @@ class WC_Credit_Key extends WC_Payment_Gateway
 
             if ($complete_checkout) {
 
-                if (!$remote_order) {
+                if (!$remote_completion_replayed && $remote_merchant_id === '') {
                     try {
                         $remote_order = Orders::find($ck_order_id);
                     } catch (Exception $e) {
@@ -821,6 +828,7 @@ class WC_Credit_Key extends WC_Payment_Gateway
 
                 $verified_merchant_id = $remote_order ? (string) $remote_order->getMerchantOrderId() : '';
                 if ($remote_order && !$this->checkout_callback_matches($order, $ck_order_id, $remote_order)) {
+                    $this->hold_checkout_completion($order, $ck_order_id, 'identity_conflict');
                     $this->log_debug([
                         'action'              => 'credit_key_webhook_redirect',
                         'reason'              => 'merchant_order_id_mismatch_after_complete',
@@ -1234,9 +1242,29 @@ class WC_Credit_Key extends WC_Payment_Gateway
         return (string) ($order->get_meta('ck_merchant_order_id', true) ?: $this->get_published_merchant_order_id($order->get_id()));
     }
 
+    private function checkout_failure_detail(Throwable $error): string
+    {
+        $credentials = array_filter([$this->public_key, $this->shared_secret]);
+        return sanitize_text_field(str_replace($credentials, '[redacted]', $error->getMessage()));
+    }
+
+    private function hold_checkout_completion($order, string $session_id, string $reason, string $detail = ''): void
+    {
+        $order->update_meta_data('ck_checkout_completion_hold', [
+            'session_id' => $session_id,
+            'reason' => $reason,
+        ]);
+        $order->save_meta_data();
+        $note = $reason === 'identity_conflict'
+            ? __('Credit Key completed checkout but reported a conflicting order identity. Contact Credit Key support to reconcile this attempt before retrying.', 'credit-key-payment-gateway')
+            : __('Credit Key checkout completion could not be verified. Contact Credit Key support to reconcile this attempt before retrying.', 'credit-key-payment-gateway');
+        $order->add_order_note($detail === '' ? $note : $note . ' ' . $detail);
+    }
+
     private function checkout_callback_matches($order, string $session_id, $remote_order): bool
     {
-        if ($session_id === '' || ($remote_order && (string) $remote_order->getOrderId() !== $session_id)) {
+        if ($order->get_meta('ck_checkout_completion_hold', true)
+            || $session_id === '' || ($remote_order && (string) $remote_order->getOrderId() !== $session_id)) {
             return false;
         }
 

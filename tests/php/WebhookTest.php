@@ -477,6 +477,98 @@ final class WebhookTest extends CkTestCase
         ];
     }
 
+    /** @dataProvider completionHolds */
+    public function test_completion_hold_blocks_further_mutations(array $response, string $reason): void
+    {
+        $order = $this->placeOrder(true);
+        if ($reason === 'identity_conflict') {
+            CreditKeyFake::script('/ecomm/find_order', ['status' => 404]);
+            CreditKeyFake::script('/ecomm/find_order', ['body' => [
+                'id' => 'ck_123', 'merchant_order_id' => 'different-order',
+                'status' => 'approved', 'merchant_status' => 'processing', 'capture_status' => 'captured',
+                'amount' => 100, 'refunded_amount' => 0, 'items' => [], 'shipping_address' => null,
+            ]]);
+        }
+        CreditKeyFake::script('/ecomm/complete_checkout', $response);
+        $paidTransitions = 0;
+        add_action('woocommerce_payment_complete', static function () use (&$paidTransitions): void {
+            ++$paidTransitions;
+        });
+
+        self::assertSame(wc_get_checkout_url(), $this->followReturn()['location']);
+        $saved = wc_get_order($order->get_id());
+        self::assertSame('ck_123', $saved->get_meta('ck_checkout_session_id'));
+        $hold = ['session_id' => 'ck_123', 'reason' => $reason];
+        self::assertSame($hold, $saved->get_meta('ck_checkout_completion_hold'));
+        self::assertEmpty($saved->get_meta('ck_remote_completion_id'));
+        $this->assertPaymentStartRefused($saved, 'contact Credit Key support');
+
+        CreditKeyFake::script('/ecomm/find_order', ['status' => 404]);
+        self::assertSame(wc_get_checkout_url(), $this->followReturn()['location']);
+        self::assertSame(wc_get_checkout_url(), $this->followReturn()['location']);
+        $saved = wc_get_order($order->get_id());
+        self::assertSame($hold, $saved->get_meta('ck_checkout_completion_hold'));
+        self::assertSame('ck_123', $saved->get_meta('ck_checkout_session_id'));
+        self::assertFalse($saved->is_paid());
+        self::assertEmpty($saved->get_meta('ck_checkout_completed'));
+        self::assertSame(0, $paidTransitions);
+        self::assertCount(1, CreditKeyFake::calls('/ecomm/begin_checkout'));
+        self::assertCount(1, CreditKeyFake::calls('/ecomm/complete_checkout'));
+        foreach (['cancel_checkout', 'update_order', 'confirm_order', 'refund'] as $operation) {
+            self::assertSame([], CreditKeyFake::calls('/ecomm/' . $operation), $operation);
+        }
+    }
+
+    public static function completionHolds(): array
+    {
+        return [
+            'contradictory identity' => [['body' => ['success' => true]], 'identity_conflict'],
+            'server error' => [['status' => 500], 'unknown_outcome'],
+            'lost response' => [['status' => 0, 'curl_error' => 'Synthetic timeout'], 'unknown_outcome'],
+            'invalid JSON' => [['raw' => 'not JSON'], 'unknown_outcome'],
+            'missing success' => [['raw' => '{}'], 'unknown_outcome'],
+            'unreadable success' => [['body' => ['success' => 'maybe']], 'unknown_outcome'],
+        ];
+    }
+
+    public function test_definitive_completion_rejection_keeps_same_session_retryable(): void
+    {
+        $order = $this->placeOrder(false);
+        CreditKeyFake::script('/ecomm/complete_checkout', ['body' => ['success' => false]]);
+        self::assertSame(wc_get_checkout_url(), $this->followReturn()['location']);
+        $saved = wc_get_order($order->get_id());
+        self::assertSame('ck_123', $saved->get_meta('ck_checkout_session_id'));
+        self::assertEmpty($saved->get_meta('ck_checkout_completion_hold'));
+        self::assertFalse($saved->is_paid());
+        self::assertSame($order->get_checkout_order_received_url(), $this->followReturn()['location']);
+        self::assertCount(1, CreditKeyFake::calls('/ecomm/begin_checkout'));
+        self::assertCount(2, CreditKeyFake::calls('/ecomm/complete_checkout'));
+        self::assertTrue(wc_get_order($order->get_id())->is_paid());
+    }
+
+    public function test_support_confirmed_unpaid_attempt_can_be_replaced_after_reconciliation(): void
+    {
+        $order = $this->placeOrder(false);
+        $originalReturn = CreditKeyFake::calls('/ecomm/begin_checkout')[0]['body']['return_url'];
+        CreditKeyFake::script('/ecomm/complete_checkout', ['status' => 500]);
+        $this->followReturn();
+        $saved = wc_get_order($order->get_id());
+        self::assertSame(['session_id' => 'ck_123', 'reason' => 'unknown_outcome'], $saved->get_meta('ck_checkout_completion_hold'));
+        self::assertTrue($saved->needs_payment());
+        $this->assertPaymentStartRefused($saved, 'contact Credit Key support');
+
+        $saved->delete_meta_data('ck_checkout_completion_hold');
+        $saved->save_meta_data();
+        self::assertSame('success', $this->gateway()->process_payment($saved->get_id())['result']);
+        self::assertSame('ck_124', wc_get_order($saved->get_id())->get_meta('ck_checkout_session_id'));
+        self::assertSame(wc_get_checkout_url(), WebhookRunner::followReturnUrl($originalReturn, 'ck_123')['location']);
+        self::assertCount(1, CreditKeyFake::calls('/ecomm/complete_checkout'));
+        $newReturn = CreditKeyFake::calls('/ecomm/begin_checkout')[1]['body']['return_url'];
+        self::assertSame($order->get_checkout_order_received_url(), WebhookRunner::followReturnUrl($newReturn, 'ck_124')['location']);
+        self::assertCount(2, CreditKeyFake::calls('/ecomm/complete_checkout'));
+        self::assertTrue(wc_get_order($saved->get_id())->is_paid());
+    }
+
     public function test_callback_without_session_completes_once(): void
     {
         $order = $this->placeOrder(false);
