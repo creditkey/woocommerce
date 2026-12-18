@@ -269,7 +269,7 @@ class WC_Credit_Key extends WC_Payment_Gateway
             return;
         }
 
-        wp_register_script('creditkey-dashboard-scripts', Main::$plugin_url . 'assets/js/scripts-dashboard.js', ['jquery'], defined('WP_DEBUG') && WP_DEBUG ? time() : '2.2');
+        wp_register_script('creditkey-dashboard-scripts', Main::$plugin_url . 'assets/js/scripts-dashboard.js', ['jquery'], Main::VERSION);
         wp_enqueue_script('creditkey-dashboard-scripts');
     }
 
@@ -286,7 +286,7 @@ class WC_Credit_Key extends WC_Payment_Gateway
 
     public function payment_scripts()
     {
-        wp_enqueue_style('credit-key-styles', Main::$plugin_url . 'assets/css/styles.css');
+        wp_enqueue_style('credit-key-styles', Main::$plugin_url . 'assets/css/styles.css', [], Main::VERSION);
     }
 
     public function lets_log($e)

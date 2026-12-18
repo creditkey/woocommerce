@@ -30,7 +30,7 @@ if ( class_exists( 'Automattic\\WooCommerce\\Blocks\\Payments\\Integrations\\Abs
                 'wc-credit-key-blocks',
                 Main::$plugin_url . 'assets/js/credit-key-blocks.js',
                 [ 'wc-settings', 'wc-blocks-registry', 'wp-element', 'wp-i18n' ],
-                defined('WP_DEBUG') && WP_DEBUG ? time() : '1.0.0',
+                Main::VERSION,
                 true
             );
 

@@ -56,13 +56,13 @@ class CreditKeyNotCheckoutPayment
             return;
         }
 
-        wp_register_script('credit-key-js', Main::$plugin_url . 'assets/js/creditkey-js.js', [], '1.3.1');
+        wp_register_script('credit-key-js', Main::$plugin_url . 'assets/js/creditkey-js.js', [], Main::VERSION);
         wp_enqueue_script('credit-key-js');
 
         wp_register_script('credit-key-scripts', Main::$plugin_url . 'assets/js/scripts.js', array(
             'jquery',
             'credit-key-js'
-        ), defined('WP_DEBUG') && WP_DEBUG ? time() : '2.2');
+        ), Main::VERSION);
         wp_enqueue_script('credit-key-scripts');
 
         $is_test = isset($gateway_settings['is_test']) ? $gateway_settings['is_test'] : 'no';
@@ -90,11 +90,11 @@ class CreditKeyNotCheckoutPayment
                 'credit-key-js',
                 'credit-key-scripts',
                 'wp-data'
-            ), defined('WP_DEBUG') && WP_DEBUG ? time() : '2.2', true);
+            ), Main::VERSION, true);
             wp_enqueue_script('credit-key-cart-block');
         }
 
-        wp_enqueue_style('credit-key-styles', Main::$plugin_url . 'assets/css/styles.css');
+        wp_enqueue_style('credit-key-styles', Main::$plugin_url . 'assets/css/styles.css', [], Main::VERSION);
     }
     
     public function add_credit_key_button()

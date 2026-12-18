@@ -8,13 +8,15 @@ namespace CreditKey;
  * Author: Credit Key
  * Author URI: https://www.creditkey.com
  * Version: 2.2
- * Text Domain: credit_key
+ * Text Domain: credit-key-payment-gateway
  * WC tested up to: 10.5.3
  * WC requires at least: 8.4
  */
 
 class Main
 {
+    public const VERSION = '2.2';
+
     private static $instance;
     public static $plugin_url;
     public static $gateway_id;
