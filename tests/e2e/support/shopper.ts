@@ -2,6 +2,11 @@ import type { Locator, Page } from '@playwright/test';
 import { expect } from './browser';
 
 export const hosted = /^https:\/\/staging\.creditkey\.com\/app\/fake-checkout\/\d+$/;
+export const blockBilling = {
+  email: 'shopper@example.invalid', first_name: 'Synthetic', last_name: 'Shopper',
+  address_1: '100 Main Street', address_2: '', city: 'San Francisco', state: 'CA',
+  postcode: '94105', country: 'US', phone: '4155550100',
+};
 const fake = '/wp-json/ck-test/v1/fake';
 const headers = { 'X-CK-Test-Token': process.env.CK_TEST_RUN_TOKEN! };
 
@@ -37,14 +42,20 @@ export async function checkoutCalls(page: Page, operation = 'begin_checkout') {
 export async function fillBilling(page: Page, classic = false) {
   if (!classic) {
     const textbox = (name: string | RegExp) => page.getByRole('textbox', { name, exact: true });
-    await textbox('Email address').fill('shopper@example.invalid');
-    await textbox('First name').fill('Synthetic');
-    await textbox('Last name').fill('Shopper');
-    await textbox('Address').fill('100 Main Street');
-    await textbox('City').fill('San Francisco');
-    await page.getByRole('combobox', { name: 'State', exact: true }).selectOption('CA');
-    await textbox('ZIP Code').fill('94105');
-    await textbox(/^Phone/).fill('4155550100');
+    await textbox('Email address').fill(blockBilling.email);
+    await textbox('First name').fill(blockBilling.first_name);
+    await textbox('Last name').fill(blockBilling.last_name);
+    await textbox('Address').fill(blockBilling.address_1);
+    await textbox('City').fill(blockBilling.city);
+    await page.getByRole('combobox', { name: 'State', exact: true }).selectOption(blockBilling.state);
+    await textbox('ZIP Code').fill(blockBilling.postcode);
+    const phone = textbox(/^Phone/);
+    await phone.fill(blockBilling.phone);
+    await phone.press('Tab');
+    await expect.poll(async () => {
+      const cart = await page.request.get('/wp-json/wc/store/v1/cart');
+      return cart.ok() ? (await cart.json()).billing_address : undefined;
+    }, { message: 'WooCommerce saved the browser-entered billing address to the cart session' }).toMatchObject(blockBilling);
     return;
   }
   const field = (name: string) => page.locator(`#billing_${name}`);

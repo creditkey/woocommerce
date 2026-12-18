@@ -1,12 +1,6 @@
 import type { Page, Request } from '@playwright/test';
 import { addSyntheticProduct, expect, test } from './support/browser';
-import { checkoutCalls, expectReadableError, failCheckoutOnce, fillBilling, hosted, resetCheckout } from './support/shopper';
-
-const billing = {
-  email: 'shopper@example.invalid', first_name: 'Synthetic', last_name: 'Shopper',
-  address_1: '100 Main Street', address_2: '', city: 'San Francisco', state: 'CA',
-  postcode: '94105', country: 'US', phone: '4155550100',
-};
+import { blockBilling, checkoutCalls, expectReadableError, failCheckoutOnce, fillBilling, hosted, resetCheckout } from './support/shopper';
 
 function isCheckoutPost(request: Request) {
   const url = new URL(request.url());
@@ -60,11 +54,6 @@ test('Checkout block submits, returns after cancellation, retries and completes'
   const { items: [{ id, name }] } = await addSyntheticProduct(page);
   await page.goto('/checkout/');
   await fillBilling(page);
-  await page.getByRole('textbox', { name: /^Phone/ }).press('Tab');
-  await expect.poll(async () => {
-    const cart = await page.request.get('/wp-json/wc/store/v1/cart');
-    return cart.ok() ? (await cart.json()).billing_address : undefined;
-  }, { message: 'WooCommerce saved the browser-entered billing address to the cart session' }).toMatchObject(billing);
   const submit = page.getByRole('button', { name: 'Continue with Credit Key' });
   const submitCheckout = async (attempt: number) => {
     const redirect = `https://staging.creditkey.com/app/fake-checkout/${attempt}`;
@@ -74,13 +63,13 @@ test('Checkout block submits, returns after cancellation, retries and completes'
     ]);
     const payload = response.request().postDataJSON();
     expect(payload.payment_method).toBe('credit_key');
-    expect(payload.billing_address).toMatchObject(billing);
+    expect(payload.billing_address).toMatchObject(blockBilling);
     expect(String(payload.expected_total)).toBe('10000');
     expect(response.status()).toBe(200);
     expect(order?.payment_result?.redirect_url).toBe(redirect);
     await expect(page).toHaveURL(redirect);
     const result = await page.request.get(`/wp-json/wc/store/v1/order/${order.order_id}`, {
-      params: { key: order.order_key, billing_email: billing.email },
+      params: { key: order.order_key, billing_email: blockBilling.email },
     });
     expect(result.status()).toBe(200);
     const persisted = await result.json();
@@ -107,7 +96,7 @@ test('Checkout block submits, returns after cancellation, retries and completes'
       checkoutStatus: 'idle', calculating: false, paymentInitialized: true, creditKeySelected: true,
       items: [{ id, quantity: 1 }], total: '10000', validationFields: [],
     });
-    await expect(page.getByRole('textbox', { name: 'Email address' })).toHaveValue(billing.email);
+    await expect(page.getByRole('textbox', { name: 'Email address' })).toHaveValue(blockBilling.email);
     const address = page.getByRole('group', { name: 'Billing address' });
     await expect(address.getByText('Synthetic Shopper', { exact: true })).toBeVisible();
     await expect(address.getByText('100 Main Street, San Francisco, CA 94105, United States (US), 4155550100', { exact: true })).toBeVisible();
