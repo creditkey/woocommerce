@@ -8,6 +8,38 @@ use WC_Order;
 
 final class WebhookTest extends CkTestCase
 {
+    public function test_custom_awaiting_status_is_saved_and_can_complete(): void
+    {
+        register_post_status('wc-ck-waiting', ['label' => 'Waiting for financing', 'public' => true]);
+        add_filter('wc_order_statuses', static fn (array $statuses): array => $statuses + ['wc-ck-waiting' => 'Waiting for financing']);
+        $this->configureGateway(['awaiting_status' => 'ck-waiting']);
+
+        $order = $this->placeOrder(false);
+        $saved = wc_get_order($order->get_id());
+        self::assertSame('ck-waiting', $saved->get_status());
+        $notes = wc_get_order_notes(['order_id' => $order->get_id()]);
+        self::assertStringContainsString('Customer sent to Credit Key.', implode("\n", array_column($notes, 'content')));
+        self::assertSame([], CreditKeyFake::calls('/ecomm/update_order'));
+
+        $this->followReturn();
+        $this->followReturn();
+        self::assertTrue(wc_get_order($order->get_id())->is_paid());
+        self::assertCount(1, CreditKeyFake::calls('/ecomm/complete_checkout'));
+    }
+
+    public function test_completion_failure_adds_a_private_order_note(): void
+    {
+        $order = $this->placeOrder(false);
+        CreditKeyFake::script('/ecomm/complete_checkout', ['status' => 500, 'raw' => 'Synthetic completion error sk_test_harness']);
+        $this->followReturn();
+        self::assertFalse(wc_get_order($order->get_id())->is_paid());
+
+        $notes = wc_get_order_notes(['order_id' => $order->get_id(), 'type' => 'internal']);
+        $content = implode("\n", array_column($notes, 'content'));
+        self::assertStringContainsString('Synthetic completion error', $content);
+        self::assertStringNotContainsString('sk_test_harness', $content);
+    }
+
     public function test_return_completes_physical_order(): void
     {
         $order = $this->placeOrder(false);

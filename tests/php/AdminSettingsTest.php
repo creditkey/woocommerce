@@ -8,6 +8,18 @@ use Automattic\WooCommerce\Utilities\OrderUtil;
 
 final class AdminSettingsTest extends CkTestCase
 {
+    public function test_awaiting_status_options_exclude_paid_closed_and_failed(): void
+    {
+        $this->registerReturnedStatus();
+        $field = $this->gateway()->get_form_fields()['awaiting_status'] ?? [];
+        self::assertSame('pending', $field['default'] ?? null);
+        self::assertArrayHasKey('pending', $field['options']);
+        self::assertArrayHasKey('on-hold', $field['options']);
+        foreach (['processing', 'completed', 'refunded', 'cancelled', 'failed', 'checkout-draft', 'returned'] as $excluded) {
+            self::assertArrayNotHasKey($excluded, $field['options']);
+        }
+    }
+
     public function test_key_labels_distinguish_production_and_staging(): void
     {
         $fields = $this->gateway()->get_form_fields();

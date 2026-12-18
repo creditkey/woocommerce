@@ -99,6 +99,38 @@ class WC_Credit_Key extends WC_Payment_Gateway
         add_action('wp_enqueue_scripts', [$this, 'payment_scripts']);
 
         add_action('woocommerce_before_order_object_save', [$this, 'prevent_unauthorized_status_change'], 10, 1);
+        add_filter('woocommerce_valid_order_statuses_for_payment_complete', [$this, 'allow_awaiting_status_payment_complete'], 10, 2);
+    }
+
+    private function awaiting_status_options(): array
+    {
+        $options = [];
+        foreach (wc_get_order_statuses() as $name => $label) {
+            $status = strpos($name, 'wc-') === 0 ? substr($name, 3) : $name;
+            if (!in_array($status, ['processing', 'completed', 'refunded', 'cancelled', 'failed', 'checkout-draft', 'returned', 'return'], true)) {
+                $options[$status] = $label;
+            }
+        }
+
+        return $options;
+    }
+
+    private function awaiting_status(): string
+    {
+        $status = $this->get_option('awaiting_status', 'pending');
+        return is_string($status) && isset($this->awaiting_status_options()[$status]) ? $status : 'pending';
+    }
+
+    public function allow_awaiting_status_payment_complete(array $statuses, $order = null): array
+    {
+        if ($order && $order->get_payment_method() === $this->id) {
+            $status = $this->awaiting_status();
+            if (!in_array($status, $statuses, true)) {
+                $statuses[] = $status;
+            }
+        }
+
+        return $statuses;
     }
 
     /**
@@ -153,6 +185,13 @@ class WC_Credit_Key extends WC_Payment_Gateway
             'test_shared_secret'             => [
                 'title' => esc_html__('Staging Shared Secret', 'credit_key'),
                 'type'  => 'text',
+            ],
+            'awaiting_status' => [
+                'title'       => esc_html__('Order Status While Awaiting Credit Key', 'credit_key'),
+                'description' => esc_html__('Status of an order after the customer is sent to Credit Key and before the application is approved.', 'credit_key'),
+                'type'        => 'select',
+                'default'     => 'pending',
+                'options'     => $this->awaiting_status_options(),
             ],
             'product_page'                   => [
                 'title'       => esc_html__('Show Credit Key on product pages', 'credit_key'),
@@ -489,6 +528,11 @@ class WC_Credit_Key extends WC_Payment_Gateway
             throw new Exception(__('Credit Key could not start checkout. Please try again.', 'credit_key'));
         }
 
+        $awaiting_status = $this->awaiting_status();
+        if (!$order->is_paid() && !$order->has_status(['cancelled', 'refunded', $awaiting_status]) && !$this->is_returned_order($order)) {
+            $order->update_status($awaiting_status, __('Customer sent to Credit Key.', 'credit_key'));
+        }
+
         $this->log_debug([
             'action'            => 'credit_key_begin_checkout_after',
             'order_id'          => $order_id,
@@ -639,11 +683,14 @@ class WC_Credit_Key extends WC_Payment_Gateway
                 'merchant_order_id' => $expected_merchant_id,
             ]);
 
+            $completion_error = '';
             try {
                 $complete_checkout = Checkout::completeCheckout($ck_order_id);
             } catch (Throwable $e) {
                 $this->lets_log($e);
                 $complete_checkout = false;
+                $credentials = array_filter([$this->public_key, $this->shared_secret]);
+                $completion_error = sanitize_text_field(str_replace($credentials, '[redacted]', $e->getMessage()));
             }
 
             $this->log_debug([
@@ -727,6 +774,8 @@ class WC_Credit_Key extends WC_Payment_Gateway
                 exit;
 
             } else {
+                $note = __('Credit Key could not complete checkout.', 'credit_key');
+                $order->add_order_note($completion_error === '' ? $note : $note . ' ' . $completion_error);
                 $this->log_debug([
                     'action'      => 'credit_key_webhook_redirect',
                     'reason'      => 'complete_checkout_failed',
