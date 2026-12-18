@@ -38,4 +38,16 @@ wp --allow-root eval '
     \CreditKeyTests\GatewaySettings::apply();
 '
 wp --allow-root plugin activate credit-key-payment-gateway
+if [[ ${CK_BROWSER_SERVER:-0} == 1 ]]; then
+    wp --allow-root eval '
+        WC_Install::create_pages();
+        $product = new WC_Product_Simple();
+        $product->set_name("Synthetic checkout product");
+        $product->set_slug("synthetic-checkout-product");
+        $product->set_regular_price("100.00");
+        $product->set_virtual(true);
+        $product->set_status("publish");
+        $product->save();
+    '
+fi
 wp --allow-root eval 'require "/workspace/tests/docker/wp/installed.php";'

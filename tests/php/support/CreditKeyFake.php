@@ -130,13 +130,13 @@ final class CreditKeyFake
         ];
     }
 
-    private static function defaultBody(string $path, array $parameters): array
+    private static function defaultBody(string $path, array $parameters, ?int $checkoutNumber = null): array
     {
         switch ($path) {
             case '/ecomm/is_displayed_in_checkout':
                 return ['is_displayed_in_checkout' => true];
             case '/ecomm/begin_checkout':
-                return ['checkout_url' => 'https://staging.creditkey.com/app/fake-checkout/' . count(self::calls($path))];
+                return ['checkout_url' => 'https://staging.creditkey.com/app/fake-checkout/' . ($checkoutNumber ?? count(self::calls($path)))];
             case '/ecomm/authenticate':
             case '/ecomm/complete_checkout':
             case '/ecomm/cancel_checkout':
@@ -189,15 +189,13 @@ final class CreditKeyFake
                 return [$state, ['status' => 401, 'body' => ['success' => false]]];
             }
             $state['journal'][] = ['method' => $method, 'path' => $path, 'query' => $query, 'body' => $body, 'options' => $options];
+            $checkoutNumber = $path === '/ecomm/begin_checkout' ? count(array_keys(array_column($state['journal'], 'path'), $path, true)) : null;
             $response = empty($state['scripts'][$path])
-                ? ['body' => self::defaultBody($path, $parameters)]
+                ? ['body' => self::defaultBody($path, $parameters, $checkoutNumber)]
                 : array_shift($state['scripts'][$path]);
             return [$state, $response];
         }, true, true);
 
-        if (!empty($response['delay_ms'])) {
-            usleep($response['delay_ms'] * 1000);
-        }
         return self::encodeResponse($response);
     }
 
