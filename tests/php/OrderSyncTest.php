@@ -75,6 +75,30 @@ final class OrderSyncTest extends CkTestCase
         self::assertSame([], CreditKeyFake::calls('/ecomm/update_order'));
     }
 
+    public function test_item_edit_and_removal_send_one_update_with_current_charges(): void
+    {
+        $order = $this->processingOrder();
+        $retained = array_values($order->get_items())[0];
+        $removedId = $order->add_product($this->createProduct(['regular_price' => '50.00']));
+        $order->calculate_totals();
+        CreditKeyFake::reset();
+
+        $retained->set_quantity(2);
+        $retained->set_subtotal('200.00');
+        $retained->set_total('200.00');
+        $order->remove_item($removedId);
+        $order->calculate_totals(false);
+
+        $calls = CreditKeyFake::calls('/ecomm/update_order');
+        self::assertCount(1, $calls);
+        self::assertSame('200.00', $calls[0]['body']['charges']['grand_total']);
+        self::assertCount(1, $calls[0]['body']['cart_items']);
+        self::assertSame(2, $calls[0]['body']['cart_items'][0]['quantity']);
+        $saved = wc_get_order($order->get_id());
+        self::assertFalse($saved->get_item($removedId));
+        self::assertSame('200.00', (string) $saved->get_total());
+    }
+
     public function test_order_without_remote_id_sends_no_update(): void
     {
         $order = $this->createCreditKeyOrder(['status' => 'processing']);

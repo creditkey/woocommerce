@@ -89,7 +89,7 @@ class WC_Credit_Key extends WC_Payment_Gateway
         add_action('woocommerce_order_status_cancelled', [$this, 'call_credit_key_order_cancel'], 10, 1);
         add_action('woocommerce_order_status_returned', [$this, 'call_credit_key_order_cancel'], 10, 1);
         add_action('woocommerce_order_status_refunded', [$this, 'call_credit_key_order_refund'], 10, 1);
-        add_action('woocommerce_update_order', [$this, 'call_credit_key_order_update'], 10, 1);
+        add_action('woocommerce_after_order_object_save', [$this, 'sync_saved_order'], 10, 1);
 
         add_filter('wc_order_statuses', [$this, 'control_order_statuses'], 10, 1);
         add_action('admin_enqueue_scripts', [$this, 'dashboard_payment_scripts']);
@@ -870,6 +870,11 @@ class WC_Credit_Key extends WC_Payment_Gateway
         } catch (Exception $e) {
             $this->lets_log($e);
         }
+    }
+
+    public function sync_saved_order($order)
+    {
+        $this->call_credit_key_order_update($order->get_id());
     }
 
     public function call_credit_key_order_update($order_id)
