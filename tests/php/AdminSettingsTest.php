@@ -8,6 +8,27 @@ use Automattic\WooCommerce\Utilities\OrderUtil;
 
 final class AdminSettingsTest extends CkTestCase
 {
+    public function test_classic_cart_defaults_to_right_but_preserves_centered_setting(): void
+    {
+        $class = new \ReflectionClass(\CreditKey\CreditKeyNotCheckoutPayment::class);
+        $cart = $class->newInstanceWithoutConstructor();
+        $settings = $class->getProperty('gateway_settings');
+        $settings->setAccessible(true);
+        foreach ([[], ['cart_alignment_desktop' => 'centered', 'cart_alignment_mobile' => 'left']] as $alignment) {
+            $this->configureGateway(['cart_page' => 'yes'] + $alignment);
+            $settings->setValue($cart, get_option(GatewaySettings::OPTION));
+            ob_start();
+            try {
+                $cart->add_credit_key_button_to_cart();
+                $banner = ob_get_contents();
+            } finally {
+                ob_end_clean();
+            }
+            $expected = $alignment ? "'center', 'left'" : "'right', 'right'";
+            self::assertStringContainsString("get_cart_display(charges, $expected)", $banner);
+        }
+    }
+
     public function test_awaiting_status_options_exclude_paid_closed_and_failed(): void
     {
         $this->registerReturnedStatus();

@@ -68,8 +68,8 @@ class CreditKeyNotCheckoutPayment
         $is_test = isset($gateway_settings['is_test']) ? $gateway_settings['is_test'] : 'no';
         $environment = ($is_test == "yes") ? 'staging' : 'production';
         $public_key  = ($is_test == "yes") ? ($gateway_settings['test_public_key'] ?? '') : ($gateway_settings['public_key'] ?? '');
-        $cart_alignment_desktop = isset($gateway_settings['cart_alignment_desktop']) && $gateway_settings['cart_alignment_desktop'] !== 'centered' ? $gateway_settings['cart_alignment_desktop'] : 'center';
-        $cart_alignment_mobile  = isset($gateway_settings['cart_alignment_mobile']) && $gateway_settings['cart_alignment_mobile'] !== 'centered' ? $gateway_settings['cart_alignment_mobile'] : 'center';
+        $cart_alignment_desktop = $this->cart_alignment($gateway_settings, 'cart_alignment_desktop');
+        $cart_alignment_mobile  = $this->cart_alignment($gateway_settings, 'cart_alignment_mobile');
 
         wp_localize_script('credit-key-scripts', 'CreditKey', array(
             'ajax_url'             => admin_url('admin-ajax.php'),
@@ -167,10 +167,8 @@ class CreditKeyNotCheckoutPayment
         $cart_totals            = $woocommerce->cart->get_totals();
         $cart_total             = (float)$cart_totals['total'];
         $min_total              = isset($gateway_settings['min_cart']) ? (float) $gateway_settings['min_cart'] : 0;
-        $gateway_settings['cart_alignment_desktop'] = !isset($gateway_settings['cart_alignment_desktop']) || $gateway_settings['cart_alignment_desktop'] == 'centered' ? 'center' : $gateway_settings['cart_alignment_desktop'];
-        $gateway_settings['cart_alignment_mobile'] = !isset($gateway_settings['cart_alignment_mobile']) || $gateway_settings['cart_alignment_mobile'] == 'centered' ? 'center' : $gateway_settings['cart_alignment_mobile'];
-        $cart_alignment_desktop = "'" . $gateway_settings['cart_alignment_desktop'] . "'";
-        $cart_alignment_mobile  = "'" . $gateway_settings['cart_alignment_mobile'] . "'";
+        $cart_alignment_desktop = "'" . $this->cart_alignment($gateway_settings, 'cart_alignment_desktop') . "'";
+        $cart_alignment_mobile  = "'" . $this->cart_alignment($gateway_settings, 'cart_alignment_mobile') . "'";
         
         if ($show_on_cart_page == 'yes' && $cart_total >= $min_total && $active_plugin == 'yes') {
             $is_test = isset($gateway_settings['is_test']) ? $gateway_settings['is_test'] : 'no';
@@ -195,6 +193,12 @@ class CreditKeyNotCheckoutPayment
         }
     }
     
+    private function cart_alignment(array $settings, string $field): string
+    {
+        $alignment = $settings[$field] ?? 'right';
+        return $alignment === 'centered' ? 'center' : $alignment;
+    }
+
     public function get_cart_data_handler()
     {
         if (! function_exists('WC') || ! WC()->cart) {

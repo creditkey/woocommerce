@@ -9,6 +9,34 @@ use CreditKey\Exceptions\OperationErrorException;
 
 final class ApiReconciliationTest extends CkTestCase
 {
+    public function test_sdk_logging_respects_gateway_setting(): void
+    {
+        $messages = [];
+        $capture = static function (string $message, string $level, array $context) use (&$messages) {
+            if ($level === 'debug' && ($context['source'] ?? null) === 'credit_key') {
+                $messages[] = $message;
+                return null;
+            }
+            return $message;
+        };
+        $previousThreshold = get_option('woocommerce_logger_threshold');
+        update_option('woocommerce_logger_threshold', 'debug');
+        add_filter('woocommerce_logger_log_message', $capture, 10, 3);
+        try {
+            Api::configure(Api::STAGING, 'pk_test_harness', 'sk_test_harness');
+            $this->configureGateway(['logging' => 'no']);
+            self::assertTrue(\CreditKey\Checkout::completeCheckout('ck_123'));
+            self::assertSame([], $messages);
+            $this->configureGateway(['logging' => 'yes']);
+            self::assertTrue(\CreditKey\Checkout::completeCheckout('ck_123'));
+            self::assertStringContainsString('checkout.complete.request', implode("\n", $messages));
+            self::assertStringContainsString('checkout.complete.response', implode("\n", $messages));
+        } finally {
+            update_option('woocommerce_logger_threshold', $previousThreshold);
+            remove_filter('woocommerce_logger_log_message', $capture, 10);
+        }
+    }
+
     public function test_checkout_sends_the_same_url_for_shopper_and_server_completion(): void
     {
         $order = $this->createCreditKeyOrder();

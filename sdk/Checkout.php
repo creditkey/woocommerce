@@ -6,7 +6,7 @@
     {
         private static function log($message, $data = array())
         {
-            if (function_exists('wc_get_logger')) {
+            if (function_exists('wc_get_logger') && (\get_option('woocommerce_credit_key_settings')['logging'] ?? '') === 'yes') {
                 \wc_get_logger()->debug(print_r(array(
                     'sdk' => 'credit_key',
                     'message' => $message,
