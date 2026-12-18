@@ -164,6 +164,63 @@ final class StoreApiCheckoutTest extends CkTestCase
         self::assertSame('100.00', $calls[0]['body']['charges']['grand_total']);
     }
 
+    public function test_removing_all_coupons_recalculates_checkout_totals(): void
+    {
+        [$client] = $this->cartWithCoupon();
+        $deleted = $client->request('DELETE', '/wc/store/v1/cart/coupons');
+        self::assertSame(200, $deleted->get_status(), wp_json_encode($deleted->get_data()));
+        $cart = $client->request('GET', '/wc/store/v1/cart');
+        self::assertSame('10000', $cart->get_data()['totals']->total_price);
+        self::assertSame([], $cart->get_data()['coupons']);
+
+        $this->assertCheckoutUsesCartTotal($client, '10000', '100.00');
+    }
+
+    public function test_coupons_disabled_with_existing_coupon(): void
+    {
+        [$client, $coupon] = $this->cartWithCoupon();
+        add_filter('woocommerce_coupons_enabled', '__return_false');
+        try {
+            $offerAgain = $client->request('POST', '/wc/store/v1/cart/apply-coupon', ['code' => $coupon]);
+            self::assertSame(404, $offerAgain->get_status());
+            self::assertSame('woocommerce_rest_cart_coupon_disabled', $offerAgain->get_data()['code']);
+            self::assertSame([], CreditKeyFake::calls('/ecomm/begin_checkout'));
+            $cart = $client->request('GET', '/wc/store/v1/cart');
+            self::assertSame(200, $cart->get_status());
+            $cents = $cart->get_data()['totals']->total_price;
+            self::assertContains($cents, ['9000', '10000']);
+            $this->assertCheckoutUsesCartTotal($client, $cents, $cents === '9000' ? '90.00' : '100.00');
+        } finally {
+            remove_filter('woocommerce_coupons_enabled', '__return_false');
+        }
+    }
+
+    private function cartWithCoupon(): array
+    {
+        $client = new StoreApiClient($this->createCustomer());
+        $product = $this->createProduct(['virtual' => true]);
+        $coupon = new \WC_Coupon();
+        $coupon->set_code('compat-fixed-' . $product->get_id());
+        $coupon->set_discount_type('fixed_cart');
+        $coupon->set_amount(10);
+        $coupon->save();
+        self::assertSame(201, $client->addToCart($product->get_id())->get_status());
+        $cart = $client->request('POST', '/wc/store/v1/cart/apply-coupon', ['code' => $coupon->get_code()]);
+        self::assertSame(200, $cart->get_status(), wp_json_encode($cart->get_data()));
+        self::assertSame('9000', $cart->get_data()['totals']->total_price);
+        return [$client, $coupon->get_code()];
+    }
+
+    private function assertCheckoutUsesCartTotal(StoreApiClient $client, string $cents, string $amount): void
+    {
+        $checkout = $client->checkout(['expected_total' => $cents]);
+        self::assertSame(200, $checkout->get_status(), wp_json_encode($checkout->get_data()));
+        $calls = CreditKeyFake::calls('/ecomm/begin_checkout');
+        self::assertCount(1, $calls);
+        self::assertSame($amount, $calls[0]['body']['charges']['grand_total']);
+        self::assertSame($amount, wc_get_order($checkout->get_data()['order_id'])->get_total());
+    }
+
     public function test_checkout_only_begins_checkout_without_other_remote_writes(): void
     {
         $product = $this->createProduct(['regular_price' => '100.00']);
