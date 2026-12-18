@@ -746,18 +746,15 @@ class WC_Credit_Key extends WC_Payment_Gateway
                     }
                 }
 
-                if (
-                    $remote_order
-                    && (string) $remote_order->getMerchantOrderId() !== ''
-                    && (string) $remote_order->getMerchantOrderId() !== (string) $expected_merchant_id
-                ) {
+                $verified_merchant_id = $remote_order ? (string) $remote_order->getMerchantOrderId() : '';
+                if ($verified_merchant_id !== '' && $verified_merchant_id !== $expected_merchant_id) {
                     $this->log_debug([
                         'action'              => 'credit_key_webhook_redirect',
                         'reason'              => 'merchant_order_id_mismatch_after_complete',
                         'order_id'            => $order->get_id(),
                         'ck_order_id'         => $ck_order_id,
                         'expected_merchant_id' => $expected_merchant_id,
-                        'remote_merchant_id'  => $remote_order->getMerchantOrderId(),
+                        'remote_merchant_id'  => $verified_merchant_id,
                         'redirect'            => wc_get_checkout_url(),
                     ]);
                     wp_safe_redirect(wc_get_checkout_url());
@@ -766,6 +763,9 @@ class WC_Credit_Key extends WC_Payment_Gateway
 
                 if (!$remote_completion_replayed) {
                     $order->update_meta_data('ck_remote_completion_id', $ck_order_id);
+                }
+                if ($verified_merchant_id !== '' && $order->get_meta('ck_merchant_order_id', true) === '') {
+                    $order->update_meta_data('ck_merchant_order_id', $verified_merchant_id);
                 }
                 $order->update_meta_data('ck_order_id', $ck_order_id);
                 $order->save();

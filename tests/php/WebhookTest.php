@@ -25,8 +25,22 @@ final class WebhookTest extends CkTestCase
 
         $result = WebhookRunner::dispatch(['id' => 'ck_123', 'order_id' => $merchantNumber]);
         self::assertCount($shouldComplete ? 1 : 0, CreditKeyFake::calls('/ecomm/complete_checkout'));
-        self::assertSame($shouldComplete, wc_get_order($order->get_id())->is_paid());
+        $reloaded = wc_get_order($order->get_id());
+        self::assertSame($shouldComplete, $reloaded->is_paid());
         self::assertSame($shouldComplete ? $order->get_checkout_order_received_url() : wc_get_checkout_url(), $result['location']);
+
+        if ($shouldComplete) {
+            $reloaded->update_status('completed');
+        }
+        $verifiedNumber = $shouldComplete ? (string) $order->get_id() : '';
+        foreach (['/ecomm/update_order', '/ecomm/confirm_order'] as $path) {
+            self::assertSame(
+                $shouldComplete ? [$verifiedNumber] : [],
+                array_unique(array_column(array_column(CreditKeyFake::calls($path), 'body'), 'merchant_order_id')),
+                $path
+            );
+        }
+        self::assertSame($verifiedNumber, wc_get_order($order->get_id())->get_meta('ck_merchant_order_id', true));
     }
 
     public static function legacyMerchantNumbers(): array
