@@ -50,16 +50,27 @@ final class StoreApiOrderPayTest extends CkTestCase
         self::assertSame([], CreditKeyFake::calls('/ecomm/begin_checkout'));
     }
 
-    public function test_order_pay_reuses_order_when_shopper_returns_without_payment(): void
+    /** @dataProvider retryCartStates */
+    public function test_order_pay_reuses_order_when_shopper_returns_without_payment(bool $emptyCart): void
     {
+        if ($emptyCart && version_compare(WC()->version, '11.3.1', '<')) {
+            self::markTestSkipped('WooCommerce 11.3.1+ supplies the order-pay context during Store API gateway selection for an empty cart.');
+        }
         $customerId = $this->createCustomer();
         $order = $this->createPendingOrder($customerId, '125.50');
         $client = new StoreApiClient($customerId);
+        if (!$emptyCart) {
+            $unrelatedProduct = $this->createProduct(['regular_price' => '25.00']);
+            self::assertSame(201, $client->addToCart($unrelatedProduct->get_id())->get_status());
+        }
         $first = $client->payForOrder($order->get_id());
         self::assertSame(200, $first->get_status(), wp_json_encode($first->get_data()));
         $begin = CreditKeyFake::calls('/ecomm/begin_checkout');
         self::assertCount(1, $begin);
-        self::assertSame($order->get_checkout_payment_url(), $begin[0]['body']['cancel_url']);
+        $expectedCancel = version_compare(WC()->version, '11.3.1', '<')
+            ? wc_get_checkout_url()
+            : $order->get_checkout_payment_url();
+        self::assertSame($expectedCancel, $begin[0]['body']['cancel_url']);
         self::assertFalse(wc_get_order($order->get_id())->is_paid());
 
         $retry = $client->payForOrder($order->get_id());
@@ -70,6 +81,12 @@ final class StoreApiOrderPayTest extends CkTestCase
         self::assertSame((string) $order->get_order_number(), $begin[0]['body']['remote_id']);
         self::assertSame($begin[0]['body']['remote_id'], $begin[1]['body']['remote_id']);
         self::assertSame('125.50', $begin[1]['body']['charges']['grand_total']);
+        self::assertSame($expectedCancel, $begin[1]['body']['cancel_url']);
+    }
+
+    public static function retryCartStates(): array
+    {
+        return ['different cart' => [false], 'empty cart' => [true]];
     }
 
     public function test_order_pay_by_another_customer_is_rejected_without_starting_credit_key(): void

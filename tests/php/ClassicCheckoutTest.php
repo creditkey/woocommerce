@@ -147,6 +147,9 @@ final class ClassicCheckoutTest extends CkTestCase
 
     public function test_checkout_draft_order_cannot_begin_checkout(): void
     {
+        if (version_compare(WC()->version, '11.3.1', '<')) {
+            self::markTestSkipped('Requires the classic order-pay draft rejection introduced in WooCommerce 11.3.1.');
+        }
         $customerId = $this->createCustomer();
         $order = $this->createClassicOrder('100.00', $customerId);
         $order->set_status('checkout-draft');
@@ -180,6 +183,9 @@ final class ClassicCheckoutTest extends CkTestCase
 
     public function test_order_pay_by_another_user_cannot_begin_checkout(): void
     {
+        if (version_compare(WC()->version, '11.3.1', '<')) {
+            self::markTestSkipped('Requires the classic order-pay ownership check introduced in WooCommerce 11.3.1.');
+        }
         $customerId = $this->createCustomer();
         $order = $this->createClassicOrder('100.00', $customerId);
 
@@ -316,6 +322,7 @@ final class ClassicCheckoutTest extends CkTestCase
 
     private function setCheckoutCart($product): void
     {
+        wc_clear_notices();
         WC()->cart->empty_cart();
         WC()->cart->add_to_cart($product->get_id());
         WC()->cart->calculate_totals();
