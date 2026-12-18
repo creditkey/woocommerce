@@ -12,7 +12,7 @@ rows=$(jq -er --arg selection "$selection" '.cells | to_entries[] |
 summary=()
 failed=0
 while IFS=$'\t' read -r cell class; do
-    if tests/bin/run.sh "$cell" --suite all; then
+    if tests/bin/run.sh "$cell" --suite all </dev/null; then
         summary+=("$cell ($class): passed")
     else
         status=$?
