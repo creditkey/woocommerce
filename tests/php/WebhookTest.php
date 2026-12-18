@@ -17,7 +17,7 @@ final class WebhookTest extends CkTestCase
         add_filter('woocommerce_credit_key_order_id_from_number', static fn () => $order->get_id());
         if ($remoteNumber !== null) {
             CreditKeyFake::script('/ecomm/find_order', ['body' => [
-                'id' => 'ck_123', 'merchant_order_id' => $shouldComplete ? $merchantNumber : $remoteNumber,
+                'id' => 'ck_123', 'merchant_order_id' => $shouldComplete ? (string) $order->get_id() : $remoteNumber,
                 'merchant_status' => 'processing', 'status' => 'approved', 'capture_status' => 'captured',
                 'amount' => 100, 'refunded_amount' => 0, 'items' => [], 'shipping_address' => null,
             ]]);
@@ -66,6 +66,24 @@ final class WebhookTest extends CkTestCase
 
         $this->followReturn();
         $this->followReturn();
+        self::assertTrue(wc_get_order($order->get_id())->is_paid());
+        self::assertCount(1, CreditKeyFake::calls('/ecomm/complete_checkout'));
+    }
+
+    public function test_saved_awaiting_status_can_complete_after_gateway_setting_changes(): void
+    {
+        register_post_status('wc-ck-waiting', ['label' => 'Waiting for financing', 'public' => true]);
+        register_post_status('wc-ck-review', ['label' => 'Review financing', 'public' => true]);
+        add_filter('wc_order_statuses', static fn (array $statuses): array => $statuses + [
+            'wc-ck-waiting' => 'Waiting for financing',
+            'wc-ck-review' => 'Review financing',
+        ]);
+        $this->configureGateway(['awaiting_status' => 'ck-waiting']);
+
+        $order = $this->placeOrder(false);
+        $this->configureGateway(['awaiting_status' => 'ck-review']);
+        $this->followReturn();
+
         self::assertTrue(wc_get_order($order->get_id())->is_paid());
         self::assertCount(1, CreditKeyFake::calls('/ecomm/complete_checkout'));
     }
@@ -175,6 +193,57 @@ final class WebhookTest extends CkTestCase
         self::assertSame(wc_get_checkout_url(), $result['location']);
     }
 
+    public function test_bound_checkout_allows_missing_remote_merchant_order_id(): void
+    {
+        $order = $this->placeOrder(false);
+        CreditKeyFake::script('/ecomm/find_order', ['body' => [
+            'id' => 'ck_123', 'merchant_order_id' => '', 'merchant_status' => 'processing',
+            'status' => 'approved', 'capture_status' => 'captured', 'amount' => 100, 'refunded_amount' => 0,
+            'items' => [], 'shipping_address' => null,
+        ]]);
+
+        $result = $this->followReturn();
+
+        self::assertCount(1, CreditKeyFake::calls('/ecomm/complete_checkout'));
+        self::assertTrue(wc_get_order($order->get_id())->is_paid());
+        self::assertSame($order->get_checkout_order_received_url(), $result['location']);
+    }
+
+    public function test_ambiguous_internal_and_legacy_callback_without_remote_identity_is_not_completed(): void
+    {
+        $internal = $this->createCreditKeyOrder();
+        $legacy = $this->createCreditKeyOrder();
+        add_filter('woocommerce_credit_key_order_id_from_number', static fn () => $legacy->get_id());
+
+        $result = WebhookRunner::dispatch(['id' => 'ck_123', 'order_id' => $internal->get_id()]);
+
+        self::assertSame([], CreditKeyFake::calls('/ecomm/complete_checkout'));
+        self::assertFalse(wc_get_order($internal->get_id())->is_paid());
+        self::assertFalse(wc_get_order($legacy->get_id())->is_paid());
+        self::assertSame(wc_get_checkout_url(), $result['location']);
+    }
+
+    public function test_remote_completion_is_not_repeated_when_the_first_local_payment_transition_is_suppressed(): void
+    {
+        $order = $this->placeOrder(false);
+        $suppressPaymentTransition = static function (array $statuses): array {
+            return array_values(array_diff($statuses, ['pending']));
+        };
+        add_filter('woocommerce_valid_order_statuses_for_payment_complete', $suppressPaymentTransition, 100);
+        try {
+            $this->followReturn();
+        } finally {
+            remove_filter('woocommerce_valid_order_statuses_for_payment_complete', $suppressPaymentTransition, 100);
+        }
+
+        self::assertFalse(wc_get_order($order->get_id())->is_paid());
+        self::assertSame('ck_123', wc_get_order($order->get_id())->get_meta('ck_remote_completion_id'));
+        $this->followReturn();
+
+        self::assertCount(1, CreditKeyFake::calls('/ecomm/complete_checkout'));
+        self::assertTrue(wc_get_order($order->get_id())->is_paid());
+    }
+
     public function test_wrong_payment_method_or_missing_order_is_not_completed(): void
     {
         $otherGatewayOrder = $this->createCreditKeyOrder(['payment_method' => 'cod']);
@@ -211,6 +280,24 @@ final class WebhookTest extends CkTestCase
             foreach ($updates as $request) {
                 self::assertSame($expected, $request['body']['merchant_order_id']);
             }
+        } finally {
+            remove_filter('woocommerce_order_number', $orderNumber);
+        }
+    }
+
+    public function test_internal_id_callback_accepts_the_persisted_merchant_number_with_custom_display_number(): void
+    {
+        $orderNumber = static function (string $number): string {
+            return 'STORE-' . $number;
+        };
+        add_filter('woocommerce_order_number', $orderNumber);
+        try {
+            $order = $this->placeOrder(false);
+            $result = $this->followReturn();
+
+            self::assertCount(1, CreditKeyFake::calls('/ecomm/complete_checkout'));
+            self::assertTrue(wc_get_order($order->get_id())->is_paid());
+            self::assertSame($order->get_checkout_order_received_url(), $result['location']);
         } finally {
             remove_filter('woocommerce_order_number', $orderNumber);
         }

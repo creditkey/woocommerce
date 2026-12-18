@@ -105,9 +105,12 @@ class WC_Credit_Key extends WC_Payment_Gateway
     private function awaiting_status_options(): array
     {
         $options = [];
+        $paid_statuses = array_map(static function ($status): string {
+            return strpos((string) $status, 'wc-') === 0 ? substr((string) $status, 3) : (string) $status;
+        }, wc_get_is_paid_statuses());
         foreach (wc_get_order_statuses() as $name => $label) {
             $status = strpos($name, 'wc-') === 0 ? substr($name, 3) : $name;
-            if (!in_array($status, ['processing', 'completed', 'refunded', 'cancelled', 'failed', 'checkout-draft', 'returned', 'return'], true)) {
+            if (!in_array($status, array_merge(['processing', 'completed'], $paid_statuses, ['refunded', 'cancelled', 'failed', 'checkout-draft', 'returned', 'return']), true)) {
                 $options[$status] = $label;
             }
         }
@@ -124,7 +127,7 @@ class WC_Credit_Key extends WC_Payment_Gateway
     public function allow_awaiting_status_payment_complete(array $statuses, $order = null): array
     {
         if ($order && $order->get_payment_method() === $this->id) {
-            $status = $this->awaiting_status();
+            $status = $order->get_meta('ck_awaiting_status', true) ?: $this->awaiting_status();
             if (!in_array($status, $statuses, true)) {
                 $statuses[] = $status;
             }
@@ -529,8 +532,11 @@ class WC_Credit_Key extends WC_Payment_Gateway
         }
 
         $awaiting_status = $this->awaiting_status();
+        $order->update_meta_data('ck_awaiting_status', $awaiting_status);
         if (!$order->is_paid() && !$order->has_status(['cancelled', 'refunded', $awaiting_status]) && !$this->is_returned_order($order)) {
             $order->update_status($awaiting_status, __('Customer sent to Credit Key.', 'credit_key'));
+        } else {
+            $order->save();
         }
 
         $this->log_debug([
@@ -627,16 +633,28 @@ class WC_Credit_Key extends WC_Payment_Gateway
             }
 
             $remote_merchant_id = $remote_order ? (string) $remote_order->getMerchantOrderId() : '';
-            $expected_merchant_id = $order ? $this->callback_merchant_order_id($order) : '';
-            $internal_matches = $order && $order->get_payment_method() === $this->id
-                && ($remote_merchant_id === '' || $remote_merchant_id === $expected_merchant_id);
-            if (!$internal_matches && $remote_merchant_id !== '') {
-                $legacy_order = $legacy_order ?: $this->legacy_callback_order($order_number);
-                if ($legacy_order && $remote_merchant_id === $this->callback_merchant_order_id($legacy_order)) {
-                    $order = $legacy_order;
-                    $expected_merchant_id = $remote_merchant_id;
-                    $internal_matches = true;
-                }
+            $internal_order = $order
+                && $order->get_payment_method() === $this->id
+                && ctype_digit($order_number)
+                && (string) $order->get_id() === $order_number ? $order : null;
+            $legacy_order = $legacy_order ?: $this->legacy_callback_order($order_number);
+            if ($legacy_order && $internal_order && $legacy_order->get_id() === $internal_order->get_id()) {
+                $legacy_order = null;
+            }
+            $expected_merchant_id = $internal_order ? $this->callback_merchant_order_id($internal_order) : '';
+            $internal_matches = $internal_order
+                && ($remote_merchant_id === '' ? !$legacy_order : $remote_merchant_id === $expected_merchant_id);
+            $legacy_matches = $legacy_order
+                && $remote_merchant_id !== ''
+                && $remote_merchant_id === $this->callback_merchant_order_id($legacy_order);
+
+            if ($internal_matches && $legacy_matches) {
+                $internal_matches = false;
+                $legacy_matches = false;
+            } elseif ($legacy_matches) {
+                $order = $legacy_order;
+                $expected_merchant_id = $remote_merchant_id;
+                $internal_matches = true;
             }
 
             if (!$internal_matches) {
@@ -696,13 +714,18 @@ class WC_Credit_Key extends WC_Payment_Gateway
             ]);
 
             $completion_error = '';
-            try {
-                $complete_checkout = Checkout::completeCheckout($ck_order_id);
-            } catch (Throwable $e) {
-                $this->lets_log($e);
-                $complete_checkout = false;
-                $credentials = array_filter([$this->public_key, $this->shared_secret]);
-                $completion_error = sanitize_text_field(str_replace($credentials, '[redacted]', $e->getMessage()));
+            $remote_completion_replayed = $order->get_meta('ck_remote_completion_id', true) === $ck_order_id;
+            if ($remote_completion_replayed) {
+                $complete_checkout = true;
+            } else {
+                try {
+                    $complete_checkout = Checkout::completeCheckout($ck_order_id);
+                } catch (Throwable $e) {
+                    $this->lets_log($e);
+                    $complete_checkout = false;
+                    $credentials = array_filter([$this->public_key, $this->shared_secret]);
+                    $completion_error = sanitize_text_field(str_replace($credentials, '[redacted]', $e->getMessage()));
+                }
             }
 
             $this->log_debug([
@@ -741,13 +764,27 @@ class WC_Credit_Key extends WC_Payment_Gateway
                     exit;
                 }
 
+                if (!$remote_completion_replayed) {
+                    $order->update_meta_data('ck_remote_completion_id', $ck_order_id);
+                }
                 $order->update_meta_data('ck_order_id', $ck_order_id);
                 $order->save();
-                $order->add_order_note(esc_html__('Order paid via Credit Key.', 'credit_key'), 1);
                 $order->payment_complete($ck_order_id);
+                $order = wc_get_order($order->get_id());
+                if (!$order->is_paid()) {
+                    $this->log_debug([
+                        'action'      => 'credit_key_webhook_redirect',
+                        'reason'      => 'payment_not_persisted',
+                        'order_id'    => $order->get_id(),
+                        'ck_order_id' => $ck_order_id,
+                        'redirect'    => wc_get_checkout_url(),
+                    ]);
+                    wp_safe_redirect(wc_get_checkout_url());
+                    exit;
+                }
+                $order->add_order_note(esc_html__('Order paid via Credit Key.', 'credit_key'), 1);
                 $order->update_meta_data('ck_checkout_completed', true);
                 $order->save();
-                $order = wc_get_order($order->get_id());
                 $this->log_debug([
                     'action'      => 'credit_key_post_payment_complete',
                     'order_id'    => $order->get_id(),
@@ -1082,12 +1119,21 @@ class WC_Credit_Key extends WC_Payment_Gateway
 
     private function callback_merchant_order_id($order): string
     {
-        return (string) ($order->get_meta('ck_merchant_order_id', true) ?: $this->get_credit_key_merchant_order_id($order->get_id()));
+        return (string) ($order->get_meta('ck_merchant_order_id', true) ?: $this->get_published_merchant_order_id($order->get_id()));
     }
 
     private function get_credit_key_merchant_order_id($order_id): string {
         $order = wc_get_order($order_id);
         $order_number = $order ? $order->get_order_number() : $order_id;
+        return (string) apply_filters('woocommerce_credit_key_order_number', $order_number, $order_id);
+    }
+
+    private function get_published_merchant_order_id($order_id): string {
+        $order = wc_get_order($order_id);
+        $order_number = $order_id;
+        if ($order && function_exists('wc_sequential_order_numbers')) {
+            $order_number = $order->get_meta('_order_number', true, 'edit') ?: $order_id;
+        }
         return (string) apply_filters('woocommerce_credit_key_order_number', $order_number, $order_id);
     }
 

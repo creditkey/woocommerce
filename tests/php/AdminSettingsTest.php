@@ -8,6 +8,18 @@ use Automattic\WooCommerce\Utilities\OrderUtil;
 
 final class AdminSettingsTest extends CkTestCase
 {
+
+    public function test_awaiting_status_options_exclude_effective_paid_statuses(): void
+    {
+        register_post_status('wc-ck-settled', ['label' => 'Settled', 'public' => true]);
+        add_filter('wc_order_statuses', static fn (array $statuses): array => $statuses + ['wc-ck-settled' => 'Settled']);
+        add_filter('woocommerce_order_is_paid_statuses', static fn (array $statuses): array => array_merge($statuses, ['ck-settled']));
+
+        $gateway = $this->gateway();
+        $gateway->init_form_fields();
+
+        self::assertArrayNotHasKey('ck-settled', $gateway->form_fields['awaiting_status']['options']);
+    }
     public function test_classic_cart_defaults_to_right_but_preserves_centered_setting(): void
     {
         $class = new \ReflectionClass(\CreditKey\CreditKeyNotCheckoutPayment::class);
