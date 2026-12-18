@@ -39,6 +39,46 @@ final class StoreApiCheckoutTest extends CkTestCase
         self::assertSame([], CreditKeyFake::calls('/ecomm/begin_checkout'));
     }
 
+    public function test_order_save_failure_stops_before_payment(): void
+    {
+        $this->requiresWooCommerce('11.3.0');
+        $customerId = $this->createCustomer();
+        $client = new StoreApiClient($customerId);
+        $product = $this->createProduct(['regular_price' => '100.00']);
+        self::assertSame(201, $client->addToCart($product->get_id())->get_status());
+
+        $failedOrderId = 0;
+        $failSave = static function (\WC_Order $order) use (&$failedOrderId): void {
+            if ($order->get_created_via() === 'store-api' && $order->has_status('pending')) {
+                $failedOrderId = $order->get_id();
+                throw new \RuntimeException('Synthetic checkout order persistence failure');
+            }
+        };
+        add_action('woocommerce_before_order_object_save', $failSave);
+        try {
+            $failed = $client->checkout();
+        } finally {
+            remove_action('woocommerce_before_order_object_save', $failSave);
+        }
+
+        self::assertGreaterThan(0, $failedOrderId);
+        self::assertGreaterThanOrEqual(400, $failed->get_status());
+        self::assertArrayNotHasKey('redirect_url', $failed->get_data()['payment_result'] ?? []);
+        self::assertSame([], CreditKeyFake::calls('/ecomm/begin_checkout'));
+        self::assertFalse(wc_get_order($failedOrderId)->is_paid());
+
+        $retry = (new StoreApiClient($customerId))->checkout();
+
+        self::assertSame(200, $retry->get_status());
+        $retryOrderId = $retry->get_data()['order_id'];
+        self::assertNotSame($failedOrderId, $retryOrderId);
+        self::assertSame(100.0, (float) wc_get_order($retryOrderId)->get_total());
+        $calls = CreditKeyFake::calls('/ecomm/begin_checkout');
+        self::assertCount(1, $calls);
+        self::assertSame((string) $retryOrderId, $calls[0]['body']['remote_id']);
+        self::assertSame('100.00', $calls[0]['body']['charges']['grand_total']);
+    }
+
     public function test_below_minimum_cart_is_rejected_without_starting_credit_key(): void
     {
         $this->configureGateway(['min_checkout' => '100.00']);
