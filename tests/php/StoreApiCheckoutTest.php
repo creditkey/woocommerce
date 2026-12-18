@@ -331,6 +331,16 @@ final class StoreApiCheckoutTest extends CkTestCase
         self::assertCount(1, CreditKeyFake::calls('/ecomm/begin_checkout'));
         self::assertSame('second@example.invalid', $request['billing_address']['email']);
         self::assertSame('125.50', $request['charges']['grand_total']);
+        self::assertSame((string) $response->get_data()['order_id'], $request['remote_id']);
+
+        $firstRetry = (new StoreApiClient($firstCustomerId))->checkout(['expected_total' => '10000']);
+        self::assertSame(200, $firstRetry->get_status(), wp_json_encode($firstRetry->get_data()));
+        $requests = CreditKeyFake::calls('/ecomm/begin_checkout');
+        self::assertCount(2, $requests);
+        self::assertNotSame($response->get_data()['order_id'], $firstRetry->get_data()['order_id']);
+        self::assertSame((string) $firstRetry->get_data()['order_id'], $requests[1]['body']['remote_id']);
+        self::assertSame('first@example.invalid', $requests[1]['body']['billing_address']['email']);
+        self::assertSame('100.00', $requests[1]['body']['charges']['grand_total']);
     }
 
     /** @return list<array{message:string, file:string}> */
