@@ -16,10 +16,23 @@ wp --allow-root core install --url=http://wp --title='Credit Key harness' \
 wp --allow-root plugin activate woocommerce
 wp --allow-root wc update
 wp --allow-root option update woocommerce_default_country 'US:CA'
+wp --allow-root option update permalink_structure '/%postname%/'
 wp --allow-root option update woocommerce_custom_orders_table_data_sync_enabled no
 storage_enabled=no
 if [[ $CK_ORDER_STORAGE == hpos ]]; then storage_enabled=yes; fi
 wp --allow-root option update woocommerce_custom_orders_table_enabled "$storage_enabled"
+if [[ ${CK_BROWSER_SERVER:-0} == 1 ]]; then
+    install -d -o www-data -g www-data -m 0700 /var/lib/ck-harness
+    cat > .htaccess <<'APACHE'
+RewriteEngine On
+RewriteRule ^index\.php$ - [L]
+RewriteCond %{REQUEST_FILENAME} !-f
+RewriteCond %{REQUEST_FILENAME} !-d
+RewriteRule . /index.php [L]
+APACHE
+    install -d -m 0755 wp-content/mu-plugins
+    install -m 0644 /workspace/tests/php/mu-plugins/ck-test-harness.php wp-content/mu-plugins/ck-test-harness.php
+fi
 wp --allow-root eval '
     require_once "/workspace/tests/php/support/GatewaySettings.php";
     \CreditKeyTests\GatewaySettings::apply();

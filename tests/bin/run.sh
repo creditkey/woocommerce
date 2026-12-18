@@ -116,8 +116,14 @@ if $run_php; then
 fi
 
 if $run_browser; then
+    export CK_BROWSER_SERVER=1
+    CK_TEST_RUN_TOKEN=$(openssl rand -hex 32)
+    export CK_TEST_RUN_TOKEN
+    compose_used=true
     phase=browser
-    echo 'Browser suite is not implemented in Task 1.' >&2
-    exit 2
+    timeout --kill-after=10s 420s "${compose[@]}" build --quiet wp playwright
+    timeout --kill-after=10s 180s "${compose[@]}" up -d --wait --wait-timeout 165 db wp
+    timeout --kill-after=10s 180s "${compose[@]}" run --rm --no-deps -T playwright \
+        node /opt/ck-browser/node_modules/@playwright/test/cli.js test --config=/workspace/playwright.config.ts
 fi
 phase=complete

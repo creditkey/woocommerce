@@ -15,6 +15,12 @@ final class CreditKeyFake
 
     public static function reset(): void
     {
+        if (self::isPersistent()) {
+            self::withPersistentState(static function (array $state): array {
+                return ['journal' => [], 'scripts' => []];
+            });
+            return;
+        }
         self::$journal = [];
         self::$scripts = [];
     }
@@ -28,6 +34,15 @@ final class CreditKeyFake
         }
 
         unset($response['times']);
+        if (self::isPersistent()) {
+            self::withPersistentState(static function (array $state) use ($path, $response, $times): array {
+                for ($index = 0; $index < $times; $index++) {
+                    $state['scripts'][$path][] = $response;
+                }
+                return $state;
+            });
+            return;
+        }
         for ($i = 0; $i < $times; $i++) {
             self::$scripts[$path][] = $response;
         }
@@ -36,6 +51,9 @@ final class CreditKeyFake
     /** @return list<array{method:string, path:string, query:array, body:array, options:array}> */
     public static function journal(): array
     {
+        if (self::isPersistent()) {
+            return self::withPersistentState(static fn (array $state): array => $state, false)['journal'];
+        }
         return self::$journal;
     }
 
@@ -49,6 +67,9 @@ final class CreditKeyFake
     /** Called only by the fake cURL functions. No request is forwarded. */
     public static function respond(array $options): array
     {
+        if (self::isPersistent()) {
+            return self::respondPersistently($options);
+        }
         $url = parse_url($options[CURLOPT_URL] ?? '');
         $path = $url['path'] ?? '';
         if (($url['scheme'] ?? '') !== 'https'
@@ -139,6 +160,75 @@ final class CreditKeyFake
                 ];
             default:
                 throw new UnexpectedValueException('No fake Credit Key response defined for ' . $path);
+        }
+    }
+
+    private static function isPersistent(): bool
+    {
+        return getenv('CK_BROWSER_SERVER') === '1' && is_string(getenv('CK_BROWSER_STORE')) && getenv('CK_BROWSER_STORE') !== '';
+    }
+
+    private static function respondPersistently(array $options): array
+    {
+        $response = self::withPersistentState(static function (array $state) use ($options): array {
+            $url = parse_url($options[CURLOPT_URL] ?? '');
+            $path = $url['path'] ?? '';
+            if (($url['scheme'] ?? '') !== 'https' || ($url['host'] ?? '') !== 'staging.creditkey.com' || !str_starts_with($path, '/app/ecomm/')) {
+                throw new UnexpectedValueException('Credit Key tests may only use the synthetic staging API.');
+            }
+            $path = substr($path, strlen('/app'));
+            $method = empty($options[CURLOPT_POST]) ? 'GET' : 'POST';
+            parse_str($url['query'] ?? '', $query);
+            $body = $method === 'POST' ? json_decode($options[CURLOPT_POSTFIELDS] ?? '', true, 512, JSON_THROW_ON_ERROR) : [];
+            if (!is_array($body)) {
+                throw new UnexpectedValueException('Expected a JSON object in the Credit Key request.');
+            }
+            $parameters = $method === 'POST' ? $body : $query;
+            if (($parameters['public_key'] ?? null) !== 'pk_test_harness' || ($parameters['shared_secret'] ?? null) !== 'sk_test_harness') {
+                $state['journal'][] = ['method' => $method, 'path' => $path, 'query' => [], 'body' => [], 'options' => []];
+                return [$state, ['status' => 401, 'body' => ['success' => false]]];
+            }
+            $state['journal'][] = ['method' => $method, 'path' => $path, 'query' => $query, 'body' => $body, 'options' => $options];
+            $response = empty($state['scripts'][$path])
+                ? ['body' => self::defaultBody($path, $parameters)]
+                : array_shift($state['scripts'][$path]);
+            return [$state, $response];
+        }, true, true);
+
+        if (!empty($response['delay_ms'])) {
+            usleep($response['delay_ms'] * 1000);
+        }
+        return self::encodeResponse($response);
+    }
+
+    private static function withPersistentState(callable $callback, bool $write = true, bool $extractResponse = false)
+    {
+        $path = getenv('CK_BROWSER_STORE');
+        $handle = fopen($path, 'c+');
+        if ($handle === false || !flock($handle, LOCK_EX)) {
+            throw new UnexpectedValueException('Unable to lock the browser fake state.');
+        }
+        try {
+            rewind($handle);
+            $contents = stream_get_contents($handle);
+            $state = $contents === '' ? ['journal' => [], 'scripts' => []] : json_decode($contents, true, 512, JSON_THROW_ON_ERROR);
+            $result = $callback($state);
+            $response = null;
+            if ($extractResponse) {
+                [$state, $response] = $result;
+            } elseif ($write) {
+                $state = $result;
+            }
+            if ($write) {
+                ftruncate($handle, 0);
+                rewind($handle);
+                fwrite($handle, json_encode($state, JSON_THROW_ON_ERROR));
+                fflush($handle);
+            }
+            return $extractResponse ? $response : ($write ? $state : $result);
+        } finally {
+            flock($handle, LOCK_UN);
+            fclose($handle);
         }
     }
 }

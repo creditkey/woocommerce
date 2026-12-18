@@ -6,6 +6,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         libjpeg-dev libpng-dev libfreetype6-dev subversion unzip \
     && docker-php-ext-configure gd --with-freetype --with-jpeg \
     && docker-php-ext-install -j2 gd mysqli \
+    && a2enmod rewrite \
+    && printf '<Directory /var/www/html>\nAllowOverride FileInfo\n</Directory>\n' > /etc/apache2/conf-available/ck-harness.conf \
+    && a2enconf ck-harness \
     && rm -rf /var/lib/apt/lists/* \
     && printf 'error_reporting=E_ALL\n' > "$PHP_INI_DIR/conf.d/harness.ini"
 

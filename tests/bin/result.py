@@ -46,6 +46,29 @@ def php_report(directory, status, phase):
     }
 
 
+def browser_report(directory, status, phase):
+    path = directory / "playwright.xml"
+    if not path.exists():
+        return {"status": "not_run", "tests": 0, "failures": 0, "skipped": [],
+                "reason": f"No Playwright report (phase: {phase})."}
+    try:
+        root = ET.parse(path).getroot()
+    except (OSError, ET.ParseError) as error:
+        return {"status": "failed", "tests": 0, "failures": 0, "skipped": [],
+                "reason": f"Unreadable Playwright report: {error}."}
+    cases = root.findall(".//testcase")
+    if not cases:
+        return {"status": "failed", "tests": 0, "failures": 0, "skipped": [],
+                "reason": "Playwright ran no tests."}
+    return {
+        "status": "failed" if phase == "browser" and status else "passed",
+        "tests": len(cases),
+        "failures": sum(any(case.find(tag) is not None for tag in ("failure", "error")) for case in cases),
+        "skipped": [{"test": case.get("name"), "reason": "No reason supplied"}
+                    for case in cases if case.find("skipped") is not None],
+    }
+
+
 directory, cell, source, identity, started, phase, status, php, browser, not_run = sys.argv[1:]
 directory = Path(directory)
 status = int(status)
@@ -61,8 +84,9 @@ if php == "true":
     if status == 0 and suites["php"]["status"] != "passed":
         status = 1
 if browser == "true":
-    suites["browser"] = {"status": "not_run", "tests": 0, "failures": 0, "skipped": [],
-                         "reason": not_run or "Browser suite is not implemented in Task 1."}
+    suites["browser"] = browser_report(directory, status, phase)
+    if status == 0 and suites["browser"]["status"] != "passed":
+        status = 1
 report = dict(installed, cell=cell, plugin_source=source, plugin_identity=identity, suites=suites,
               started_at=started, finished_at=datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
               phase=phase, exit_code=status)
