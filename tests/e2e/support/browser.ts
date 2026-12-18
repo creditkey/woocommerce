@@ -27,8 +27,8 @@ export const test = base.extend({
 
 export { expect };
 
-export async function addSyntheticProduct(page: Page) {
-  const products = await page.request.get('/wp-json/wc/store/v1/products?slug=synthetic-checkout-product');
+export async function addSyntheticProduct(page: Page, slug = 'synthetic-checkout-product') {
+  const products = await page.request.get('/wp-json/wc/store/v1/products', { params: { slug } });
   expect(products.ok()).toBe(true);
   const [{ id }] = await products.json();
   const cart = await page.request.get('/wp-json/wc/store/v1/cart');
@@ -37,4 +37,5 @@ export async function addSyntheticProduct(page: Page) {
     headers: { Nonce: cart.headers().nonce }, data: { id, quantity: 1 },
   });
   expect(add.status()).toBe(201);
+  return add.json();
 }

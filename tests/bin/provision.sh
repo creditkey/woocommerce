@@ -36,7 +36,7 @@ fi
 wp --allow-root eval '
     require_once "/workspace/tests/php/support/GatewaySettings.php";
     $browser = getenv("CK_BROWSER_SERVER") === "1";
-    \CreditKeyTests\GatewaySettings::apply($browser ? ["product_page" => "yes", "cart_page" => "yes"] : []);
+    \CreditKeyTests\GatewaySettings::apply($browser ? ["product_page" => "yes", "cart_page" => "yes", "min_checkout" => 75, "min_cart" => 75] : []);
 '
 wp --allow-root plugin activate credit-key-payment-gateway
 if [[ ${CK_BROWSER_SERVER:-0} == 1 ]]; then
@@ -52,13 +52,22 @@ if [[ ${CK_BROWSER_SERVER:-0} == 1 ]]; then
             "post_status" => "publish",
             "post_content" => "[woocommerce_checkout]",
         ], true);
-        $product = new WC_Product_Simple();
-        $product->set_name("Synthetic checkout product");
-        $product->set_slug("synthetic-checkout-product");
-        $product->set_regular_price("100.00");
-        $product->set_virtual(true);
-        $product->set_status("publish");
-        $product->save();
+        wp_insert_post([
+            "post_title" => "Classic cart fixture",
+            "post_name" => "classic-cart",
+            "post_type" => "page",
+            "post_status" => "publish",
+            "post_content" => "[woocommerce_cart]",
+        ], true);
+        foreach (["synthetic-checkout-product" => "100.00", "synthetic-threshold-product" => "40.00"] as $slug => $price) {
+            $product = new WC_Product_Simple();
+            $product->set_name(ucfirst(str_replace("-", " ", $slug)));
+            $product->set_slug($slug);
+            $product->set_regular_price($price);
+            $product->set_virtual(true);
+            $product->set_status("publish");
+            $product->save();
+        }
     '
 fi
 wp --allow-root eval 'require "/workspace/tests/docker/wp/installed.php";'
