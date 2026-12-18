@@ -1,8 +1,8 @@
 === Credit Key Payment Gateway ===
 Contributors: egoodman, antondrob2
 Tags: eCommerce, Payment gateway, Finance & payments, WooCommerce, Payments
-Tested up to: 6.9.1
-Stable tag: 2.2
+Tested up to: 7.2
+Stable tag: 2.4.0
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -63,6 +63,12 @@ MANUAL INSTALLATION:
 7) Configure your Credit Key Payment Gateway settings.
 
 == Changelog ==
+
+= 2.4.0 =
+
+* Verified checkout, order-payment retries, refunds, and returns with WooCommerce 11.3.2 and WordPress 7.2 on PHP 8.3–8.5.
+* Reconciled the published gateway settings, server-to-server completion, and legacy order-number handling with the repository safeguards for duplicate returns, cancelled orders, and refund tracking.
+* Reject invalid checkout responses and ineligible amounts, handle deleted products, and synchronize edited orders after their changes are saved.
 
 = 2.3.2 =
 * Fix: the order confirm call now sends the same filtered order number (woocommerce_credit_key_order_number) as checkout and order update, so stores with custom or sequential order numbers no longer get a mismatch.

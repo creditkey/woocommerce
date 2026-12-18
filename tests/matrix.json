@@ -1,5 +1,5 @@
 {
-  "declared_tested_versions": {"wordpress": "6.9.1", "woocommerce": "10.5.3"},
+  "declared_tested_versions": {"wordpress": "7.2", "woocommerce": "11.3.2"},
   "published_sha256": "59225062d3e62f086e4ebee0f2f7b135df0bc44ba3417d037e532f0b8cb73c6d",
   "cells": {
     "p1": {"wordpress": "7.2", "woocommerce": "11.3.2", "php": "8.3", "order_storage": "hpos", "plugin_source": "worktree", "suites": ["php", "browser"], "class": "gating"},

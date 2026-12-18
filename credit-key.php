@@ -7,15 +7,15 @@ namespace CreditKey;
  * Description: Flexible B2B Financing for Your Customers
  * Author: Credit Key
  * Author URI: https://www.creditkey.com
- * Version: 2.2
+ * Version: 2.4.0
  * Text Domain: credit-key-payment-gateway
- * WC tested up to: 10.5.3
+ * WC tested up to: 11.3.2
  * WC requires at least: 8.4
  */
 
 class Main
 {
-    public const VERSION = '2.2';
+    public const VERSION = '2.4.0';
 
     private static $instance;
     public static $plugin_url;
