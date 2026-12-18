@@ -36,6 +36,8 @@ reporting a pass, as do reports with only skipped tests. Run the runner checks
 locally with `python3 tests/bin/test_harness.py`. Run a
 matrix group with `tests/bin/matrix.sh gating|record|prerelease|all`.
 
+`p1` runs all browser specs; `p2` also runs the two gateway overlap specs against legacy storage. To run just those specs on either backend, use `tests/bin/run.sh p1 --suite browser --browser-grep 'gateway overlap:'` or substitute `p2`.
+
 The image build fetches the matching core, WooCommerce and WordPress PHPUnit
 library. The plugin is not executed during the build. At runtime the checkout
 under test is read-only, the WordPress and database containers share only a

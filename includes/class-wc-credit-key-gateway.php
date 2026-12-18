@@ -487,13 +487,30 @@ class WC_Credit_Key extends WC_Payment_Gateway
 
     public function process_payment($order_id)
     {
-        $order = wc_get_order($order_id);
+        $release = $this->try_checkout_lock([(int) $order_id]);
+        if (!$release) {
+            throw new Exception(__('A Credit Key payment is already in progress for this order. Wait for it to finish before trying again.', 'credit-key-payment-gateway'));
+        }
+        try {
+            return $this->begin_payment($order_id);
+        } finally {
+            $release();
+        }
+    }
+
+    private function begin_payment($order_id)
+    {
+        $order = $this->read_checkout_order((int) $order_id);
         if ($order && (string) $order->get_meta('ck_remote_completion_id', true) !== '') {
             throw new Exception(__('Credit Key has already completed this payment. Please return from the original checkout or contact support to finish the order instead of trying again.', 'credit-key-payment-gateway'));
         }
         if ($order && (string) $order->get_meta('ck_order_id', true) !== ''
             && (string) $order->get_meta('ck_checkout_session_id', true) === '') {
             throw new Exception(__('This order has a previous Credit Key payment attempt. Contact Credit Key support to verify its outcome before trying again.', 'credit-key-payment-gateway'));
+        }
+        if (!$order || $order->get_payment_method() !== $this->id || $order->is_paid()
+            || $order->has_status(['cancelled', 'refunded']) || $this->is_returned_order($order)) {
+            throw new Exception(__('This order cannot be paid with Credit Key.', 'credit-key-payment-gateway'));
         }
 
         $order_data       = $this->get_order_data($order_id);
@@ -614,15 +631,38 @@ class WC_Credit_Key extends WC_Payment_Gateway
     }
 
     public function webhook() {
-        if (isset($_GET['id'], $_GET['order_id'])) {
+        if (!isset($_GET['id'], $_GET['order_id'])) {
+            wp_die();
+            return;
+        }
+        $ck_order_id = sanitize_text_field(wp_unslash($_GET['id']));
+        $order_number = sanitize_text_field(wp_unslash($_GET['order_id']));
+        $order_id = ctype_digit($order_number) ? (int) $order_number : 0;
+        $legacy_id = $this->legacy_callback_order_id($order_number);
+        if (!$order_id && !$legacy_id) {
+            wp_safe_redirect(wc_get_checkout_url());
+            exit;
+        }
+        $release = $this->try_checkout_lock([$order_id, $legacy_id]);
+        if (!$release) {
+            header('Retry-After: 5');
+            wp_die(esc_html__('A Credit Key payment is already in progress for this order. Try this return again shortly.', 'credit-key-payment-gateway'), '', ['response' => 503]);
+            return;
+        }
+        try {
+            $this->handle_webhook($ck_order_id, $order_number, $order_id, $legacy_id);
+        } finally {
+            $release();
+        }
+    }
 
-            $ck_order_id = sanitize_text_field(wp_unslash($_GET['id']));
-            $order_number = sanitize_text_field(wp_unslash($_GET['order_id']));
-            $order_id = ctype_digit($order_number) ? (int) $order_number : 0;
-            $order = $order_id > 0 ? wc_get_order($order_id) : false;
-            $legacy_order = null;
-            if (!$order || $order->get_payment_method() !== $this->id) {
-                $legacy_order = $this->legacy_callback_order($order_number);
+    private function handle_webhook(string $ck_order_id, string $order_number, int $order_id, int $legacy_id)
+    {
+        if ($order_id || $legacy_id) {
+            $order = $this->read_checkout_order($order_id);
+            $legacy_order = $legacy_id === $order_id ? $order : $this->read_checkout_order($legacy_id);
+            if ($legacy_order && $legacy_order->get_payment_method() !== $this->id) {
+                $legacy_order = null;
             }
 
             $this->log_debug([
@@ -674,8 +714,7 @@ class WC_Credit_Key extends WC_Payment_Gateway
                 && $order->get_payment_method() === $this->id
                 && ctype_digit($order_number)
                 && (string) $order->get_id() === $order_number ? $order : null;
-            $legacy_order = $legacy_order ?: $this->legacy_callback_order($order_number);
-            if ($legacy_order && $internal_order && $legacy_order->get_id() === $internal_order->get_id()) {
+            if ($internal_order && $legacy_id === $order_id) {
                 $legacy_order = null;
             }
             $expected_merchant_id = $internal_order ? $this->callback_merchant_order_id($internal_order) : '';
@@ -1139,14 +1178,55 @@ class WC_Credit_Key extends WC_Payment_Gateway
         return $icon;
     }
 
-    private function legacy_callback_order(string $order_number)
+    private function read_checkout_order(int $order_id)
+    {
+        $order = $order_id > 0 ? wc_get_order($order_id) : false;
+        if ($order) {
+            $order->read_meta_data(true);
+        }
+        return $order;
+    }
+
+    private function try_checkout_lock(array $order_ids): ?Closure
+    {
+        global $wpdb;
+
+        $table = $wpdb->options;
+        $owner = wp_generate_uuid4();
+        $held = [];
+        $release = static function () use ($wpdb, $table, $owner, &$held) {
+            foreach ($held as $name) {
+                $wpdb->delete($table, ['option_name' => $name, 'option_value' => $owner]);
+            }
+            $held = [];
+        };
+        register_shutdown_function($release);
+
+        foreach (array_unique($order_ids) as $order_id) {
+            if ($order_id <= 0) {
+                continue;
+            }
+            $name = 'ck_checkout_lock_' . $order_id;
+            $inserted = $wpdb->query($wpdb->prepare(
+                "INSERT IGNORE INTO {$table} (option_name, option_value, autoload) VALUES (%s, %s, 'no')",
+                $name,
+                $owner
+            ));
+            if ($inserted !== 1) {
+                $release();
+                return null;
+            }
+            $held[] = $name;
+        }
+        return $release;
+    }
+
+    private function legacy_callback_order_id(string $order_number): int
     {
         $default_id = function_exists('wc_sequential_order_numbers')
             ? wc_sequential_order_numbers()->find_order_by_order_number($order_number)
             : 0;
-        $order_id = (int) apply_filters('woocommerce_credit_key_order_id_from_number', $default_id, $order_number);
-        $order = $order_id > 0 ? wc_get_order($order_id) : false;
-        return $order && $order->get_payment_method() === $this->id ? $order : null;
+        return (int) apply_filters('woocommerce_credit_key_order_id_from_number', $default_id, $order_number);
     }
 
     private function callback_merchant_order_id($order): string

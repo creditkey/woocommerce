@@ -3,7 +3,7 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 
 usage() {
-    echo 'Usage: tests/bin/run.sh <cell> [--suite php|browser|all] [--filter <filter>] [--group <group>]' >&2
+    echo 'Usage: tests/bin/run.sh <cell> [--suite php|browser|all] [--filter <filter>] [--group <group>] [--browser-grep <pattern>]' >&2
     exit 2
 }
 
@@ -13,12 +13,14 @@ shift
 suite=php
 filter=()
 group=()
+browser_grep=()
 while (( $# )); do
     [[ $# -ge 2 && -n $2 ]] || usage
     case "$1" in
         --suite) suite=$2 ;;
         --filter) filter=(--filter "$2") ;;
         --group) group=(--group "$2") ;;
+        --browser-grep) browser_grep=(--grep "$2") ;;
         *) usage ;;
     esac
     shift 2
@@ -40,6 +42,8 @@ else
 fi
 default_group=$(jq -r '.group // empty' <<< "$definition")
 if [[ -n $default_group ]]; then group=(--group "$default_group"); fi
+default_browser_grep=$(jq -r '.browser_grep // empty' <<< "$definition")
+if [[ -n $default_browser_grep && ${#browser_grep[@]} == 0 ]]; then browser_grep=(--grep "$default_browser_grep"); fi
 run_php=false
 run_browser=false
 if [[ $suite != browser ]]; then run_php=true; fi
@@ -124,6 +128,6 @@ if $run_browser; then
     timeout --kill-after=10s 420s "${compose[@]}" build --quiet wp playwright
     timeout --kill-after=10s 180s "${compose[@]}" up -d --wait --wait-timeout 165 db wp
     timeout --kill-after=10s 180s "${compose[@]}" run --rm --no-deps -T playwright \
-        node /opt/ck-browser/node_modules/@playwright/test/cli.js test --config=/workspace/playwright.config.ts
+        node /opt/ck-browser/node_modules/@playwright/test/cli.js test --config=/workspace/playwright.config.ts "${browser_grep[@]}"
 fi
 phase=complete

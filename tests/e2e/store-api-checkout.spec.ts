@@ -94,3 +94,60 @@ test('a retry that exceeds the Store API lock wait does not start checkout', asy
   expect(calls).toHaveLength(1);
   expect(calls[0].body.remote_id).toBe(remoteId);
 });
+
+for (const winner of ['callback', 'retry'] as const) {
+  test(`gateway overlap: ${winner} wins without a financial call from the contender`, async ({ request }) => {
+    const { headers, submit } = await prepareCheckout(request);
+    const first = await submit();
+    expect(first.status(), await first.text()).toBe(200);
+    const { order_id: orderId } = await first.json();
+    const journal = async () => {
+      const result = await request.get('/wp-json/ck-test/v1/fake/journal', { headers });
+      expect(result.ok()).toBe(true);
+      return await result.json() as { path: string; body: { id: string; return_url: string } }[];
+    };
+    const calls = async (path: string) => (await journal()).filter(entry => entry.path === `/ecomm/${path}`);
+    const [initial] = await calls('begin_checkout');
+    const original = initial.body.return_url.replace('%CKKEY%', hostedSession(1));
+    const callback = (url: string) => request.get(url, { maxRedirects: 0 });
+    const retry = () => request.post(`/wp-json/ck-test/v1/payment/${orderId}`, { headers });
+    const path = winner === 'callback' ? 'complete_checkout' : 'begin_checkout';
+    expect((await request.post('/wp-json/ck-test/v1/fake/script', {
+      headers, data: { path: `/ecomm/${path}`, response: { delay_ms: 5_000, body: winner === 'callback'
+        ? { success: true }
+        : { id: hostedSession(2), checkout_url: 'https://staging.creditkey.com/app/fake-checkout/2' } } },
+    })).ok()).toBe(true);
+
+    let contender;
+    let accepted;
+    const running = winner === 'callback' ? callback(original) : retry();
+    try {
+      await expect.poll(async () => (await calls(path)).length).toBe(winner === 'callback' ? 1 : 2);
+      contender = await (winner === 'callback' ? retry() : callback(original));
+    } finally {
+      accepted = await running;
+    }
+
+    if (winner === 'callback') {
+      expect(contender.status()).toBe(400);
+      expect((await contender.json()).message).toContain('already in progress');
+      expect(accepted.headers().location).toContain('/order-received/');
+      expect((await callback(original)).headers().location).toBe(accepted.headers().location);
+      expect(await calls('begin_checkout')).toHaveLength(1);
+      expect((await calls('complete_checkout')).map(call => call.body.id)).toEqual([hostedSession(1)]);
+    } else {
+      expect(contender.status()).toBe(503);
+      expect(contender.headers()['retry-after']).toBeTruthy();
+      expect(accepted.status()).toBe(200);
+      expect(await calls('complete_checkout')).toHaveLength(0);
+      expect((await callback(original)).headers().location).not.toContain('/order-received/');
+      expect(await calls('complete_checkout')).toHaveLength(0);
+      const [, replacement] = await calls('begin_checkout');
+      const current = replacement.body.return_url.replace('%CKKEY%', hostedSession(2));
+      expect((await callback(current)).headers().location).toContain('/order-received/');
+      expect((await calls('complete_checkout')).map(call => call.body.id)).toEqual([hostedSession(2)]);
+    }
+    expect(await calls('cancel_checkout')).toHaveLength(0);
+    expect(await calls('refund')).toHaveLength(0);
+  });
+}

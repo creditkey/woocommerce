@@ -3,7 +3,7 @@
   "published_sha256": "59225062d3e62f086e4ebee0f2f7b135df0bc44ba3417d037e532f0b8cb73c6d",
   "cells": {
     "p1": {"wordpress": "7.2", "woocommerce": "11.3.2", "php": "8.3", "order_storage": "hpos", "plugin_source": "worktree", "suites": ["php", "browser"], "class": "gating"},
-    "p2": {"wordpress": "7.2", "woocommerce": "11.3.2", "php": "8.3", "order_storage": "legacy", "plugin_source": "worktree", "suites": ["php"], "class": "gating"},
+    "p2": {"wordpress": "7.2", "woocommerce": "11.3.2", "php": "8.3", "order_storage": "legacy", "plugin_source": "worktree", "suites": ["php", "browser"], "browser_grep": "gateway overlap:", "class": "gating"},
     "p3": {"wordpress": "7.2", "woocommerce": "11.3.2", "php": "8.4", "order_storage": "hpos", "plugin_source": "worktree", "suites": ["php"], "class": "gating"},
     "p4": {"wordpress": "7.2", "woocommerce": "11.3.2", "php": "8.5", "order_storage": "hpos", "plugin_source": "worktree", "suites": ["php"], "class": "gating"},
     "o1": {"wordpress": "7.1.5", "woocommerce": "11.2.3", "php": "8.3", "order_storage": "hpos", "plugin_source": "worktree", "suites": ["php"], "class": "gating"},
