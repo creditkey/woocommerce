@@ -9,3 +9,5 @@
 /package-lock.json export-ignore
 /playwright.config.ts export-ignore
 /tests export-ignore
+/docs export-ignore
+/.github export-ignore
