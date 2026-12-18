@@ -49,7 +49,7 @@ test('live Store API checkout journals a redirect and completes its browser retu
   expect(completions[0].body.id).toBe('ck_browser_order');
 });
 
-test('concurrent Store API retries start only one Credit Key checkout', async ({ request }) => {
+async function preparePendingRetry(request: APIRequestContext) {
   const { headers, submit } = await prepareCheckout(request);
   const script = (response: object) => request.post('/wp-json/ck-test/v1/fake/script', {
     headers, data: { path: '/ecomm/begin_checkout', response },
@@ -60,13 +60,36 @@ test('concurrent Store API retries start only one Credit Key checkout', async ({
   const first = (await firstJournal.json()).find((entry: { path: string }) => entry.path === '/ecomm/begin_checkout');
   expect(first.body.remote_id).toBeTruthy();
   expect((await request.post('/wp-json/ck-test/v1/fake/reset', { headers })).ok()).toBe(true);
+  return { headers, submit, script, remoteId: first.body.remote_id };
+}
+
+test('a short lock hold allows a serialized retry on the same pending order', async ({ request }) => {
+  const { headers, submit, script, remoteId } = await preparePendingRetry(request);
+  expect((await script({ delay_ms: 2_000, body: { checkout_url: 'https://staging.creditkey.com/app/fake-checkout/first' } })).ok()).toBe(true);
+  const responses = await Promise.all([submit(), submit()]);
+  expect(responses.map(response => response.status())).toEqual([200, 200]);
+  const orders = await Promise.all(responses.map(response => response.json()));
+  expect(orders.map(order => String(order.order_id))).toEqual([remoteId, remoteId]);
+  expect(orders[0].payment_result.redirect_url).not.toBe(orders[1].payment_result.redirect_url);
+
+  const journal = await request.get('/wp-json/ck-test/v1/fake/journal', { headers });
+  expect(journal.ok()).toBe(true);
+  const calls = (await journal.json()).filter((entry: { path: string }) => entry.path === '/ecomm/begin_checkout');
+  expect(calls.map((entry: { body: { remote_id: string } }) => entry.body.remote_id)).toEqual([remoteId, remoteId]);
+});
+
+test('a retry that exceeds the Store API lock wait does not start checkout', async ({ request }) => {
+  const { headers, submit, script, remoteId } = await preparePendingRetry(request);
   const holdPastOrderLockTimeoutMs = 12_000;
   expect((await script({ delay_ms: holdPastOrderLockTimeoutMs, body: { checkout_url: 'https://staging.creditkey.com/app/fake-checkout/1' } })).ok()).toBe(true);
 
   const retries = await Promise.all([submit(), submit()]);
   expect(retries.map(response => response.status()).sort()).toEqual([200, 409]);
+  const rejected = retries.find(response => response.status() === 409)!;
+  expect((await rejected.json()).payment_result?.redirect_url).toBeFalsy();
   const journal = await request.get('/wp-json/ck-test/v1/fake/journal', { headers });
+  expect(journal.ok()).toBe(true);
   const calls = (await journal.json()).filter((entry: { path: string }) => entry.path === '/ecomm/begin_checkout');
   expect(calls).toHaveLength(1);
-  expect(calls[0].body.remote_id).toBe(first.body.remote_id);
+  expect(calls[0].body.remote_id).toBe(remoteId);
 });
