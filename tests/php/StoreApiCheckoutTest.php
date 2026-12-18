@@ -176,6 +176,64 @@ final class StoreApiCheckoutTest extends CkTestCase
         $this->assertCheckoutUsesCartTotal($client, '10000', '100.00');
     }
 
+    public function test_shipping_rate_no_longer_available_refreshes_totals(): void
+    {
+        $zone = new \WC_Shipping_Zone();
+        $zone->set_zone_name('Harness shipping');
+        $zone->add_location('US:CA', 'state');
+        $zone->save();
+        $flatRate = $zone->add_shipping_method('flat_rate');
+        $replacementRate = $zone->add_shipping_method('flat_rate');
+        update_option('woocommerce_flat_rate_' . $flatRate . '_settings', ['cost' => '12.00']);
+        update_option('woocommerce_flat_rate_' . $replacementRate . '_settings', ['cost' => '5.00']);
+        \WC_Cache_Helper::get_transient_version('shipping', true);
+
+        $client = new StoreApiClient($this->createCustomer());
+        $product = $this->createProduct();
+        $address = [
+            'first_name' => 'Test', 'last_name' => 'Customer', 'address_1' => '100 Main St',
+            'city' => 'San Francisco', 'state' => 'CA', 'postcode' => '94105', 'country' => 'US',
+            'email' => 'customer@example.invalid', 'phone' => '4155550100',
+        ];
+
+        try {
+            self::assertSame(201, $client->addToCart($product->get_id())->get_status());
+            $customer = $client->request('POST', '/wc/store/v1/cart/update-customer', [
+                'shipping_address' => $address, 'billing_address' => $address,
+            ]);
+            self::assertSame(200, $customer->get_status(), wp_json_encode($customer->get_data()));
+            $selected = $client->request('POST', '/wc/store/v1/cart/select-shipping-rate', [
+                'package_id' => 0, 'rate_id' => 'flat_rate:' . $flatRate,
+            ]);
+            self::assertSame(200, $selected->get_status(), wp_json_encode($selected->get_data()));
+            self::assertSame('11200', $selected->get_data()['totals']->total_price);
+
+            $zone->delete_shipping_method($flatRate);
+            \WC_Cache_Helper::get_transient_version('shipping', true);
+            $address['postcode'] = '94105-1234';
+            $refreshed = $client->request('POST', '/wc/store/v1/cart/update-customer', [
+                'shipping_address' => $address, 'billing_address' => $address,
+            ]);
+            self::assertSame(200, $refreshed->get_status(), wp_json_encode($refreshed->get_data()));
+            $replacement = $client->request('POST', '/wc/store/v1/cart/select-shipping-rate', [
+                'package_id' => 0, 'rate_id' => 'flat_rate:' . $replacementRate,
+            ]);
+            self::assertSame(200, $replacement->get_status(), wp_json_encode($replacement->get_data()));
+            self::assertSame('10500', $replacement->get_data()['totals']->total_price);
+            $checkout = $client->checkout(['shipping_address' => $address, 'billing_address' => $address, 'expected_total' => '10500']);
+            self::assertSame(200, $checkout->get_status(), wp_json_encode($checkout->get_data()));
+            $calls = CreditKeyFake::calls('/ecomm/begin_checkout');
+            self::assertCount(1, $calls);
+            self::assertSame('105.00', $calls[0]['body']['charges']['grand_total']);
+            $order = wc_get_order($checkout->get_data()['order_id']);
+            self::assertSame('105.00', $order->get_total());
+            self::assertSame((int) $replacementRate, (int) array_values($order->get_shipping_methods())[0]->get_instance_id());
+        } finally {
+            $zone->delete(true);
+            \WC_Cache_Helper::get_transient_version('shipping', true);
+        }
+    }
+
     public function test_coupons_disabled_with_existing_coupon(): void
     {
         [$client, $coupon] = $this->cartWithCoupon();

@@ -62,12 +62,18 @@ final class StoreApiClient
         $hooks = array_map(static function (\WP_Hook $hook): \WP_Hook { return clone $hook; }, $wp_filter);
         $wc = WC();
         $original = [$wc->session, $wc->cart, $wc->customer];
+        $previousCart = $wc->cart;
+        $pauseCartUpdates = $previousCart && method_exists(\WC_Cart_Session::class, 'set_updates_enabled_for_cart')
+            && \WC_Cart_Session::are_updates_enabled_for_cart($previousCart);
         $originalUser = get_current_user_id();
         $originalCartLoads = $wp_actions['woocommerce_load_cart_from_session'] ?? null;
         $originalCookies = $_COOKIE;
         $_COOKIE = [];
 
         try {
+            if ($pauseCartUpdates) {
+                \WC_Cart_Session::set_updates_enabled_for_cart($previousCart, false);
+            }
             wp_set_current_user($this->customerId);
             if ($this->session === null) {
                 $this->session = new WC_Session_Handler();
@@ -89,6 +95,9 @@ final class StoreApiClient
             $this->session->save_data();
             return $response;
         } finally {
+            if ($pauseCartUpdates) {
+                \WC_Cart_Session::set_updates_enabled_for_cart($previousCart, true);
+            }
             [$wc->session, $wc->cart, $wc->customer] = $original;
             if ($originalCartLoads === null) {
                 unset($wp_actions['woocommerce_load_cart_from_session']);
