@@ -38,6 +38,22 @@ final class StoreApiClient
         ], $overrides));
     }
 
+    public function payForOrder(int $orderId, array $overrides = []): WP_REST_Response
+    {
+        $address = [
+            'first_name' => 'Test', 'last_name' => 'Customer', 'address_1' => '100 Main St',
+            'city' => 'San Francisco', 'state' => 'CA', 'postcode' => '94105', 'country' => 'US',
+            'phone' => '4155550100',
+        ];
+        $customer = $this->customerId ? get_userdata($this->customerId) : false;
+
+        return $this->request('POST', '/wc/store/v1/checkout/' . $orderId, array_replace([
+            'payment_method' => 'credit_key',
+            'billing_address' => $address + ['email' => $customer ? $customer->user_email : 'customer@example.invalid'],
+            'shipping_address' => $address,
+        ], $overrides));
+    }
+
     public function request(string $method, string $route, array $body = []): WP_REST_Response
     {
         global $wp_filter, $wp_actions;

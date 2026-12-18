@@ -1,0 +1,77 @@
+<?php
+
+declare(strict_types=1);
+
+namespace CreditKeyTests;
+
+final class StoreApiCheckoutTest extends CkTestCase
+{
+    public function test_expected_total_mismatch_returns_409_without_starting_credit_key_then_fresh_retry_uses_current_total(): void
+    {
+        $product = $this->createProduct(['regular_price' => '100.00']);
+        $customerId = $this->createCustomer();
+        $staleClient = new StoreApiClient($customerId);
+
+        self::assertSame(201, $staleClient->addToCart($product->get_id())->get_status());
+        $mismatch = $staleClient->checkout(['expected_total' => '1']);
+
+        self::assertSame(409, $mismatch->get_status());
+        self::assertSame('woocommerce_rest_checkout_total_mismatch', $mismatch->get_data()['code']);
+        self::assertSame([], CreditKeyFake::calls('/ecomm/begin_checkout'));
+
+        $retry = (new StoreApiClient($customerId))->checkout(['expected_total' => '10000']);
+
+        self::assertSame(200, $retry->get_status());
+        self::assertCount(1, CreditKeyFake::calls('/ecomm/begin_checkout'));
+        self::assertSame('100.00', CreditKeyFake::calls('/ecomm/begin_checkout')[0]['body']['charges']['grand_total']);
+    }
+
+    public function test_missing_payment_method_is_rejected_without_starting_credit_key(): void
+    {
+        $product = $this->createProduct(['regular_price' => '100.00']);
+        $storeApi = new StoreApiClient($this->createCustomer());
+        self::assertSame(201, $storeApi->addToCart($product->get_id())->get_status());
+
+        $response = $storeApi->checkout(['payment_method' => '']);
+
+        self::assertGreaterThanOrEqual(400, $response->get_status());
+        self::assertArrayNotHasKey('redirect_url', $response->get_data()['payment_result'] ?? []);
+        self::assertSame([], CreditKeyFake::calls('/ecomm/begin_checkout'));
+    }
+
+    public function test_below_minimum_cart_is_rejected_without_starting_credit_key(): void
+    {
+        $this->configureGateway(['min_checkout' => '100.00']);
+        $product = $this->createProduct(['regular_price' => '100.00']);
+        $storeApi = new StoreApiClient($this->createCustomer());
+        self::assertSame(201, $storeApi->addToCart($product->get_id())->get_status());
+
+        $response = $storeApi->checkout();
+
+        self::assertGreaterThanOrEqual(400, $response->get_status());
+        self::assertArrayNotHasKey('redirect_url', $response->get_data()['payment_result'] ?? []);
+        self::assertSame([], CreditKeyFake::calls('/ecomm/begin_checkout'));
+    }
+
+    public function test_failed_checkout_does_not_leak_customer_or_order_state_into_a_second_store_api_request(): void
+    {
+        $firstCustomerId = $this->createCustomer(['user_email' => 'first@example.invalid']);
+        $secondCustomerId = $this->createCustomer(['user_email' => 'second@example.invalid']);
+        $firstProduct = $this->createProduct(['regular_price' => '100.00']);
+        $secondProduct = $this->createProduct(['regular_price' => '125.50']);
+        $firstClient = new StoreApiClient($firstCustomerId);
+        $secondClient = new StoreApiClient($secondCustomerId);
+
+        self::assertSame(201, $firstClient->addToCart($firstProduct->get_id())->get_status());
+        self::assertSame(409, $firstClient->checkout(['expected_total' => '1'])->get_status());
+        self::assertSame(201, $secondClient->addToCart($secondProduct->get_id())->get_status());
+
+        $response = $secondClient->checkout(['expected_total' => '12550']);
+        $request = CreditKeyFake::calls('/ecomm/begin_checkout')[0]['body'];
+
+        self::assertSame(200, $response->get_status());
+        self::assertCount(1, CreditKeyFake::calls('/ecomm/begin_checkout'));
+        self::assertSame('second@example.invalid', $request['billing_address']['email']);
+        self::assertSame('125.50', $request['charges']['grand_total']);
+    }
+}
