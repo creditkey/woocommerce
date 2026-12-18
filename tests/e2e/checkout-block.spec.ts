@@ -60,6 +60,11 @@ test('Checkout block submits, returns after cancellation, retries and completes'
   const { items: [{ id, name }] } = await addSyntheticProduct(page);
   await page.goto('/checkout/');
   await fillBilling(page);
+  await page.getByRole('textbox', { name: /^Phone/ }).press('Tab');
+  await expect.poll(async () => {
+    const cart = await page.request.get('/wp-json/wc/store/v1/cart');
+    return cart.ok() ? (await cart.json()).billing_address : undefined;
+  }, { message: 'WooCommerce saved the browser-entered billing address to the cart session' }).toMatchObject(billing);
   const submit = page.getByRole('button', { name: 'Continue with Credit Key' });
   const submitCheckout = async (attempt: number) => {
     const redirect = `https://staging.creditkey.com/app/fake-checkout/${attempt}`;
