@@ -6,6 +6,80 @@ namespace CreditKeyTests;
 
 final class StoreApiCheckoutTest extends CkTestCase
 {
+    public function test_stale_persisted_session_post_returns_409_then_fresh_retry_uses_current_total(): void
+    {
+        $this->requiresWooCommerce('11.3.0');
+        $customerId = $this->createCustomer();
+        $product = $this->createProduct(['virtual' => true]);
+        $staleClient = new StoreApiClient($customerId);
+        self::assertSame(201, $staleClient->addToCart($product->get_id())->get_status());
+
+        $stale = $this->checkoutAfterOtherTabAddsItem($customerId, $product->get_id(), [$staleClient, 'checkout']);
+
+        self::assertSame(409, $stale->get_status(), wp_json_encode($stale->get_data()));
+        self::assertSame('woocommerce_rest_checkout_session_changed', $stale->get_data()['code']);
+        self::assertArrayNotHasKey('redirect_url', $stale->get_data()['payment_result'] ?? []);
+        self::assertSame([], CreditKeyFake::calls('/ecomm/begin_checkout'));
+
+        $fresh = (new StoreApiClient($customerId))->checkout(['expected_total' => '20000']);
+        self::assertSame(200, $fresh->get_status(), wp_json_encode($fresh->get_data()));
+        $calls = CreditKeyFake::calls('/ecomm/begin_checkout');
+        self::assertCount(1, $calls);
+        self::assertSame('200.00', $calls[0]['body']['charges']['grand_total']);
+        self::assertSame('200.00', wc_get_order($fresh->get_data()['order_id'])->get_total());
+    }
+
+    public function test_checkout_get_with_stale_session_keeps_existing_draft(): void
+    {
+        $this->requiresWooCommerce('11.3.2');
+        $customerId = $this->createCustomer();
+        $client = new StoreApiClient($customerId);
+        $product = $this->createProduct(['virtual' => true]);
+        $draft = $this->createCreditKeyOrder(['customer_id' => $customerId, 'status' => 'checkout-draft']);
+        $draft->add_product($product, 2);
+        $draft->calculate_totals();
+
+        $seedDraftReference = static function ($response) use ($draft) {
+            WC()->session->set('store_api_draft_order', $draft->get_id());
+            return $response;
+        };
+        add_filter('rest_request_after_callbacks', $seedDraftReference);
+        try {
+            self::assertSame(201, $client->addToCart($product->get_id())->get_status());
+        } finally {
+            remove_filter('rest_request_after_callbacks', $seedDraftReference);
+        }
+
+        $response = $this->checkoutAfterOtherTabAddsItem($customerId, $product->get_id(), static function () use ($client) {
+            return $client->request('GET', '/wc/store/v1/checkout');
+        });
+
+        self::assertSame(200, $response->get_status(), wp_json_encode($response->get_data()));
+        self::assertSame($draft->get_id(), $response->get_data()['order_id']);
+        $saved = wc_get_order($draft->get_id());
+        self::assertSame('checkout-draft', $saved->get_status());
+        self::assertSame('200.00', $saved->get_total());
+        self::assertSame([], CreditKeyFake::calls('/ecomm/begin_checkout'));
+    }
+
+    private function checkoutAfterOtherTabAddsItem(int $customerId, int $productId, callable $checkout): \WP_REST_Response
+    {
+        $changeCart = static function ($response, array $handler, \WP_REST_Request $request) use ($customerId, $productId, &$changeCart) {
+            if ($request->get_route() === '/wc/store/v1/checkout') {
+                remove_filter('rest_request_before_callbacks', $changeCart, 10);
+                $otherTab = new StoreApiClient($customerId);
+                self::assertSame(201, $otherTab->addToCart($productId)->get_status());
+            }
+            return $response;
+        };
+        add_filter('rest_request_before_callbacks', $changeCart, 10, 3);
+        try {
+            return $checkout();
+        } finally {
+            remove_filter('rest_request_before_callbacks', $changeCart, 10);
+        }
+    }
+
     public function test_expected_total_mismatch_returns_409_without_starting_credit_key_then_fresh_retry_uses_current_total(): void
     {
         $product = $this->createProduct(['regular_price' => '100.00']);
