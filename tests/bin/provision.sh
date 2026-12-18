@@ -35,7 +35,8 @@ APACHE
 fi
 wp --allow-root eval '
     require_once "/workspace/tests/php/support/GatewaySettings.php";
-    \CreditKeyTests\GatewaySettings::apply();
+    $browser = getenv("CK_BROWSER_SERVER") === "1";
+    \CreditKeyTests\GatewaySettings::apply($browser ? ["product_page" => "yes", "cart_page" => "yes"] : []);
 '
 wp --allow-root plugin activate credit-key-payment-gateway
 if [[ ${CK_BROWSER_SERVER:-0} == 1 ]]; then
