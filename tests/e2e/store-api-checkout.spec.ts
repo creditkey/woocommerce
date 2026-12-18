@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import type { APIRequestContext } from '@playwright/test';
+import { hostedSession } from './support/shopper';
 
 async function prepareCheckout(request: APIRequestContext) {
   const headers = { 'X-CK-Test-Token': process.env.CK_TEST_RUN_TOKEN! };
@@ -38,7 +39,7 @@ test('live Store API checkout journals a redirect and completes its browser retu
   expect(calls[0].body.remote_id).toBe(String(order.order_id));
   expect(calls[0].body.charges.grand_total).toBe('100.00');
 
-  const returnUrl = new URL(calls[0].body.return_url.replace('%CKKEY%', 'ck_browser_order'));
+  const returnUrl = new URL(calls[0].body.return_url.replace('%CKKEY%', hostedSession(1)));
   expect(returnUrl.origin).toBe('http://wp');
   await page.goto(returnUrl.href);
   await expect(page).toHaveURL(/\/order-received\//);
@@ -46,7 +47,7 @@ test('live Store API checkout journals a redirect and completes its browser retu
   expect(completed.ok()).toBe(true);
   const completions = (await completed.json()).filter((entry: { path: string }) => entry.path === '/ecomm/complete_checkout');
   expect(completions).toHaveLength(1);
-  expect(completions[0].body.id).toBe('ck_browser_order');
+  expect(completions[0].body.id).toBe(hostedSession(1));
 });
 
 async function preparePendingRetry(request: APIRequestContext) {
@@ -65,7 +66,7 @@ async function preparePendingRetry(request: APIRequestContext) {
 
 test('a short lock hold allows a serialized retry on the same pending order', async ({ request }) => {
   const { headers, submit, script, remoteId } = await preparePendingRetry(request);
-  expect((await script({ delay_ms: 2_000, body: { checkout_url: 'https://staging.creditkey.com/app/fake-checkout/first' } })).ok()).toBe(true);
+  expect((await script({ delay_ms: 2_000, body: { id: hostedSession(1), checkout_url: 'https://staging.creditkey.com/app/fake-checkout/first' } })).ok()).toBe(true);
   const responses = await Promise.all([submit(), submit()]);
   expect(responses.map(response => response.status())).toEqual([200, 200]);
   const orders = await Promise.all(responses.map(response => response.json()));
@@ -81,7 +82,7 @@ test('a short lock hold allows a serialized retry on the same pending order', as
 test('a retry that exceeds the Store API lock wait does not start checkout', async ({ request }) => {
   const { headers, submit, script, remoteId } = await preparePendingRetry(request);
   const holdPastOrderLockTimeoutMs = 12_000;
-  expect((await script({ delay_ms: holdPastOrderLockTimeoutMs, body: { checkout_url: 'https://staging.creditkey.com/app/fake-checkout/1' } })).ok()).toBe(true);
+  expect((await script({ delay_ms: holdPastOrderLockTimeoutMs, body: { id: hostedSession(1), checkout_url: 'https://staging.creditkey.com/app/fake-checkout/1' } })).ok()).toBe(true);
 
   const retries = await Promise.all([submit(), submit()]);
   expect(retries.map(response => response.status()).sort()).toEqual([200, 409]);

@@ -2,6 +2,7 @@ import type { Locator, Page } from '@playwright/test';
 import { expect } from './browser';
 
 export const hosted = /^https:\/\/staging\.creditkey\.com\/app\/fake-checkout\/\d+$/;
+export const hostedSession = (attempt: number) => `ck_${122 + attempt}`;
 export const blockBilling = {
   email: 'shopper@example.invalid', first_name: 'Synthetic', last_name: 'Shopper',
   address_1: '100 Main Street', address_2: '', city: 'San Francisco', state: 'CA',
@@ -20,7 +21,7 @@ export async function resetCheckout(page: Page) {
       expect(url.origin).toBe('http://wp');
       return url.href.replaceAll('&', '&amp;').replaceAll('"', '&quot;');
     };
-    const returned = link(body.return_url.replace('%CKKEY%', `ck_browser_${attempt}`));
+    const returned = link(body.return_url.replace('%CKKEY%', hostedSession(attempt)));
     const cancel = link(body.cancel_url);
     await route.fulfill({ contentType: 'text/html', body: `<h1>Synthetic hosted checkout</h1>
       <a href="${cancel}">Cancel checkout</a><a href="${returned}">Return to store</a>` });

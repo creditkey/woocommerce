@@ -64,6 +64,10 @@ MANUAL INSTALLATION:
 
 == Frequently Asked Questions ==
 
+= What if a checkout started before the upgrade does not complete on return? =
+
+Do not retry until Credit Key support verifies the specific payment attempt. Give support the WooCommerce order number, amount and approximate time. A missing lookup does not mean the customer was not charged. If support confirms payment, reconcile the existing order without starting another checkout. Retry only if support confirms the attempt did not result in payment. If the outcome is unknown, leave the order unchanged.
+
 = What should I do if a Credit Key refund is on hold? =
 
 Do not retry the refund. Open the WooCommerce order and give Credit Key support the Credit Key order ID, amount, and time shown in the private order note. Ask support to confirm whether that specific refund was applied or definitively did not execute. If the outcome is still uncertain, leave the hold in place. Once confirmed, have your site administrator reconcile the order before retrying or recording a manual refund.

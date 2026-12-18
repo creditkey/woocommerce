@@ -28,6 +28,13 @@
         public static function beginCheckout($cartContents, $billingAddress, $shippingAddress,
             $charges, $remoteId, $customerId, $returnUrl, $cancelUrl, $orderCompleteUrl = null, $mode = null, $merchantData = null)
         {
+            $result = self::beginCheckoutSession(...func_get_args());
+            return $result->checkout_url ?? null;
+        }
+
+        public static function beginCheckoutSession($cartContents, $billingAddress, $shippingAddress,
+            $charges, $remoteId, $customerId, $returnUrl, $cancelUrl, $orderCompleteUrl = null, $mode = null, $merchantData = null)
+        {
             if (is_null($cartContents) || is_null($billingAddress) || is_null($shippingAddress)
                 || is_null($charges) || is_null($remoteId) || is_null($returnUrl) || is_null($cancelUrl))
             {
@@ -56,8 +63,7 @@
                 $formData['merchant_data'] = $merchantData;
             }
 
-            $result = \CreditKey\Api::post('/ecomm/begin_checkout', $formData);
-            return isset($result->checkout_url) ? $result->checkout_url : null;
+            return \CreditKey\Api::post('/ecomm/begin_checkout', $formData);
         }
 
         public static function completeCheckout($ckOrderId)

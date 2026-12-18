@@ -136,7 +136,8 @@ final class CreditKeyFake
             case '/ecomm/is_displayed_in_checkout':
                 return ['is_displayed_in_checkout' => true];
             case '/ecomm/begin_checkout':
-                return ['checkout_url' => 'https://staging.creditkey.com/app/fake-checkout/' . ($checkoutNumber ?? count(self::calls($path)))];
+                $attempt = $checkoutNumber ?? count(self::calls($path));
+                return ['id' => 'ck_' . (122 + $attempt), 'checkout_url' => 'https://staging.creditkey.com/app/fake-checkout/' . $attempt];
             case '/ecomm/authenticate':
             case '/ecomm/complete_checkout':
             case '/ecomm/cancel_checkout':

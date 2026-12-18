@@ -497,9 +497,6 @@ class WC_Credit_Key extends WC_Payment_Gateway
         $remoteId = $this->get_credit_key_merchant_order_id($order_id);
 
         $order = wc_get_order($order_id);
-        $order->update_meta_data('ck_merchant_order_id', $remoteId);
-        $order->save();
-
         $returnUrl = home_url() . '/wc-api/credit_key?order_id=' . urlencode($order_id) . '&id=%CKKEY%';
 
         $cancelUrl = (function_exists('is_checkout_pay_page') && is_checkout_pay_page())
@@ -515,7 +512,7 @@ class WC_Credit_Key extends WC_Payment_Gateway
         ]);
 
         Api::configure($this->api_url, $this->public_key, $this->shared_secret);
-        $customerCheckoutUrl = Checkout::beginCheckout(
+        $session = Checkout::beginCheckoutSession(
             $order_items,
             $billing_address,
             $shipping_address,
@@ -528,7 +525,19 @@ class WC_Credit_Key extends WC_Payment_Gateway
             'redirect'
         );
 
-        if (!is_string($customerCheckoutUrl) || trim($customerCheckoutUrl) === '') {
+        $customerCheckoutUrl = $session->checkout_url ?? null;
+        $session_id = $session->id ?? null;
+        if (!is_string($customerCheckoutUrl) || trim($customerCheckoutUrl) === ''
+            || !is_string($session_id) || $session_id === '' || sanitize_text_field($session_id) !== $session_id) {
+            throw new Exception(__('Credit Key could not start checkout. Please try again.', 'credit-key-payment-gateway'));
+        }
+
+        $order->update_meta_data('ck_merchant_order_id', $remoteId);
+        $order->update_meta_data('ck_checkout_session_id', $session_id);
+        $order->save_meta_data();
+        $order->read_meta_data(true);
+        if ($order->get_meta('ck_checkout_session_id', true) !== $session_id
+            || $order->get_meta('ck_merchant_order_id', true) !== $remoteId) {
             throw new Exception(__('Credit Key could not start checkout. Please try again.', 'credit-key-payment-gateway'));
         }
 
@@ -662,18 +671,15 @@ class WC_Credit_Key extends WC_Payment_Gateway
                 $legacy_order = null;
             }
             $expected_merchant_id = $internal_order ? $this->callback_merchant_order_id($internal_order) : '';
-            $internal_matches = $internal_order
-                && ($remote_merchant_id === '' ? !$legacy_order : $remote_merchant_id === $expected_merchant_id);
-            $legacy_matches = $legacy_order
-                && $remote_merchant_id !== ''
-                && $remote_merchant_id === $this->callback_merchant_order_id($legacy_order);
+            $internal_matches = $internal_order && $this->checkout_callback_matches($internal_order, $ck_order_id, $remote_order);
+            $legacy_matches = $legacy_order && $this->checkout_callback_matches($legacy_order, $ck_order_id, $remote_order);
 
             if ($internal_matches && $legacy_matches) {
                 $internal_matches = false;
                 $legacy_matches = false;
             } elseif ($legacy_matches) {
                 $order = $legacy_order;
-                $expected_merchant_id = $remote_merchant_id;
+                $expected_merchant_id = $this->callback_merchant_order_id($order);
                 $internal_matches = true;
             }
 
@@ -767,7 +773,7 @@ class WC_Credit_Key extends WC_Payment_Gateway
                 }
 
                 $verified_merchant_id = $remote_order ? (string) $remote_order->getMerchantOrderId() : '';
-                if ($verified_merchant_id !== '' && $verified_merchant_id !== $expected_merchant_id) {
+                if ($remote_order && !$this->checkout_callback_matches($order, $ck_order_id, $remote_order)) {
                     $this->log_debug([
                         'action'              => 'credit_key_webhook_redirect',
                         'reason'              => 'merchant_order_id_mismatch_after_complete',
@@ -1138,6 +1144,31 @@ class WC_Credit_Key extends WC_Payment_Gateway
     private function callback_merchant_order_id($order): string
     {
         return (string) ($order->get_meta('ck_merchant_order_id', true) ?: $this->get_published_merchant_order_id($order->get_id()));
+    }
+
+    private function checkout_callback_matches($order, string $session_id, $remote_order): bool
+    {
+        if ($session_id === '' || ($remote_order && (string) $remote_order->getOrderId() !== $session_id)) {
+            return false;
+        }
+
+        $remote_merchant_id = $remote_order ? (string) $remote_order->getMerchantOrderId() : '';
+        if ($remote_merchant_id !== '' && $remote_merchant_id !== $this->callback_merchant_order_id($order)) {
+            return false;
+        }
+
+        $saved_match = false;
+        foreach (['ck_checkout_session_id', 'ck_remote_completion_id', 'ck_order_id'] as $key) {
+            $saved_id = (string) $order->get_meta($key, true);
+            if ($saved_id !== '') {
+                if ($saved_id !== $session_id) {
+                    return false;
+                }
+                $saved_match = true;
+            }
+        }
+
+        return $saved_match || $remote_merchant_id !== '';
     }
 
     private function get_credit_key_merchant_order_id($order_id): string {

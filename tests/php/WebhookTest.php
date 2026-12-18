@@ -30,6 +30,9 @@ final class WebhookTest extends CkTestCase
         self::assertSame($shouldComplete ? $order->get_checkout_order_received_url() : wc_get_checkout_url(), $result['location']);
 
         if ($shouldComplete) {
+            CreditKeyFake::script('/ecomm/find_order', ['status' => 404, 'body' => ['message' => 'Not found']]);
+            self::assertSame($result, WebhookRunner::dispatch(['id' => 'ck_123', 'order_id' => $merchantNumber]));
+            self::assertCount(1, CreditKeyFake::calls('/ecomm/complete_checkout'));
             $reloaded->update_status('completed');
         }
         $verifiedNumber = $shouldComplete ? (string) $order->get_id() : '';
@@ -207,20 +210,87 @@ final class WebhookTest extends CkTestCase
         self::assertSame(wc_get_checkout_url(), $result['location']);
     }
 
-    public function test_bound_checkout_allows_missing_remote_merchant_order_id(): void
+    /** @dataProvider preCompletionLookups */
+    public function test_bound_checkout_allows_missing_remote_merchant_order_id(array $lookup): void
     {
         $order = $this->placeOrder(false);
-        CreditKeyFake::script('/ecomm/find_order', ['body' => [
-            'id' => 'ck_123', 'merchant_order_id' => '', 'merchant_status' => 'processing',
-            'status' => 'approved', 'capture_status' => 'captured', 'amount' => 100, 'refunded_amount' => 0,
-            'items' => [], 'shipping_address' => null,
-        ]]);
+        self::assertSame('ck_123', wc_get_order($order->get_id())->get_meta('ck_checkout_session_id'));
+        CreditKeyFake::script('/ecomm/find_order', $lookup);
 
         $result = $this->followReturn();
+        $this->followReturn();
 
         self::assertCount(1, CreditKeyFake::calls('/ecomm/complete_checkout'));
         self::assertTrue(wc_get_order($order->get_id())->is_paid());
         self::assertSame($order->get_checkout_order_received_url(), $result['location']);
+    }
+
+    public static function preCompletionLookups(): array
+    {
+        return [
+            'not yet placed' => [['status' => 404, 'body' => ['message' => 'Not found']]],
+            'blank merchant number' => [['body' => [
+                'id' => 'ck_123', 'merchant_order_id' => '', 'merchant_status' => 'processing',
+                'status' => 'approved', 'capture_status' => 'captured', 'amount' => 100, 'refunded_amount' => 0,
+                'items' => [], 'shipping_address' => null,
+            ]]],
+        ];
+    }
+
+    public function test_begin_checkout_without_a_service_session_does_not_redirect(): void
+    {
+        CreditKeyFake::script('/ecomm/begin_checkout', ['body' => [
+            'checkout_url' => 'https://staging.creditkey.com/app/fake-checkout/1',
+        ]]);
+        $this->expectExceptionMessage('Credit Key could not start checkout.');
+        $this->placeOrder(false);
+    }
+
+    public function test_retry_accepts_only_the_current_saved_session(): void
+    {
+        $order = $this->placeOrder(true);
+        $this->gateway()->process_payment($order->get_id());
+        $saved = wc_get_order($order->get_id());
+        self::assertSame('ck_124', $saved->get_meta('ck_checkout_session_id'));
+        self::assertEmpty($saved->get_meta('ck_order_id'));
+        CreditKeyFake::script('/ecomm/find_order', ['status' => 404, 'body' => ['message' => 'Not found']]);
+
+        $this->assertRejectedCallback($order, 'ck_123');
+        $this->assertRejectedCallback($order, 'ck_other_synthetic_session');
+
+        $returnUrl = CreditKeyFake::calls('/ecomm/begin_checkout')[1]['body']['return_url'];
+        $result = WebhookRunner::followReturnUrl($returnUrl, 'ck_124');
+        self::assertSame($result, WebhookRunner::followReturnUrl($returnUrl, 'ck_124'));
+        self::assertSame($order->get_checkout_order_received_url(), $result['location']);
+        self::assertSame('ck_124', wc_get_order($order->get_id())->get_meta('ck_order_id'));
+        self::assertCount(1, CreditKeyFake::calls('/ecomm/complete_checkout'));
+        self::assertCount(1, CreditKeyFake::calls('/ecomm/confirm_order'));
+    }
+
+    public function test_unverified_upgrade_callbacks_leave_pending_and_cancelled_orders_unchanged(): void
+    {
+        $pending = $this->createCreditKeyOrder();
+        $cancelled = $this->createCreditKeyOrder(['status' => 'cancelled']);
+        CreditKeyFake::script('/ecomm/find_order', ['status' => 404, 'body' => ['message' => 'Not found']]);
+
+        $this->assertRejectedCallback($pending, 'ck_unverified');
+        $this->assertRejectedCallback($cancelled, 'ck_unverified');
+    }
+
+    private function assertRejectedCallback(WC_Order $order, string $session): void
+    {
+        $before = wc_get_order($order->get_id());
+        $result = WebhookRunner::dispatch(['order_id' => $order->get_id(), 'id' => $session]);
+        $after = wc_get_order($order->get_id());
+
+        self::assertSame(wc_get_checkout_url(), $result['location']);
+        self::assertFalse($after->is_paid());
+        self::assertSame($before->get_status(), $after->get_status());
+        foreach (['ck_checkout_session_id', 'ck_remote_completion_id', 'ck_order_id', 'ck_is_cancelled'] as $key) {
+            self::assertSame($before->get_meta($key), $after->get_meta($key), $key);
+        }
+        self::assertSame([0, 0, 0, 0], array_values($this->paymentWrites()));
+        self::assertSame([], CreditKeyFake::calls('/ecomm/cancel_checkout'));
     }
 
     public function test_ambiguous_internal_and_legacy_callback_without_remote_identity_is_not_completed(): void
