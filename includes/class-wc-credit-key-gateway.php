@@ -2,6 +2,11 @@
 
 use CreditKey\Api;
 use CreditKey\Checkout;
+use CreditKey\Exceptions\ApiUnauthorizedException;
+use CreditKey\Exceptions\CheckoutIdentityConflictException;
+use CreditKey\Exceptions\InvalidRequestException;
+use CreditKey\Exceptions\NotFoundException;
+use CreditKey\Exceptions\UnknownOutcomeException;
 use CreditKey\Main;
 use CreditKey\Models\Address;
 use CreditKey\Models\CartItem;
@@ -53,10 +58,10 @@ class WC_Credit_Key extends WC_Payment_Gateway
     public function __construct()
     {
         $this->id                 = Main::$gateway_id;
-        $this->method_title       = esc_html__('Credit Key', 'credit_key');
-        $this->method_description = esc_html__('Flexible B2B Financing for Your Customers', 'credit_key');
+        $this->method_title       = esc_html__('Credit Key', 'credit-key-payment-gateway');
+        $this->method_description = esc_html__('Flexible B2B Financing for Your Customers', 'credit-key-payment-gateway');
         $this->supports           = ['products', 'refunds'];
-        $this->order_button_text  = __('Continue with Credit Key', 'credit_key');
+        $this->order_button_text  = __('Continue with Credit Key', 'credit-key-payment-gateway');
 
         // Method with all the options fields
         $this->init_form_fields();
@@ -89,7 +94,7 @@ class WC_Credit_Key extends WC_Payment_Gateway
         add_action('woocommerce_order_status_cancelled', [$this, 'call_credit_key_order_cancel'], 10, 1);
         add_action('woocommerce_order_status_returned', [$this, 'call_credit_key_order_cancel'], 10, 1);
         add_action('woocommerce_order_status_refunded', [$this, 'call_credit_key_order_refund'], 10, 1);
-        add_action('woocommerce_update_order', [$this, 'call_credit_key_order_update'], 10, 1);
+        add_action('woocommerce_after_order_object_save', [$this, 'sync_saved_order'], 10, 1);
 
         add_filter('wc_order_statuses', [$this, 'control_order_statuses'], 10, 1);
         add_action('admin_enqueue_scripts', [$this, 'dashboard_payment_scripts']);
@@ -99,6 +104,41 @@ class WC_Credit_Key extends WC_Payment_Gateway
         add_action('wp_enqueue_scripts', [$this, 'payment_scripts']);
 
         add_action('woocommerce_before_order_object_save', [$this, 'prevent_unauthorized_status_change'], 10, 1);
+        add_filter('woocommerce_valid_order_statuses_for_payment_complete', [$this, 'allow_awaiting_status_payment_complete'], 10, 2);
+    }
+
+    private function awaiting_status_options(): array
+    {
+        $options = [];
+        $paid_statuses = array_map(static function ($status): string {
+            return strpos((string) $status, 'wc-') === 0 ? substr((string) $status, 3) : (string) $status;
+        }, wc_get_is_paid_statuses());
+        foreach (wc_get_order_statuses() as $name => $label) {
+            $status = strpos($name, 'wc-') === 0 ? substr($name, 3) : $name;
+            if (!in_array($status, array_merge(['processing', 'completed'], $paid_statuses, ['refunded', 'cancelled', 'failed', 'checkout-draft', 'returned', 'return']), true)) {
+                $options[$status] = $label;
+            }
+        }
+
+        return $options;
+    }
+
+    private function awaiting_status(): string
+    {
+        $status = $this->get_option('awaiting_status', 'pending');
+        return is_string($status) && isset($this->awaiting_status_options()[$status]) ? $status : 'pending';
+    }
+
+    public function allow_awaiting_status_payment_complete(array $statuses, $order = null): array
+    {
+        if ($order && $order->get_payment_method() === $this->id) {
+            $status = $order->get_meta('ck_awaiting_status', true) ?: $this->awaiting_status();
+            if (!in_array($status, $statuses, true)) {
+                $statuses[] = $status;
+            }
+        }
+
+        return $statuses;
     }
 
     /**
@@ -109,85 +149,92 @@ class WC_Credit_Key extends WC_Payment_Gateway
     {
         $this->form_fields = [
             'enabled'      => [
-                'title'       => esc_html__('Enable Credit Key Payment Gateway', 'credit_key'),
-                'label'       => esc_html__('Enable/Disable', 'credit_key'),
+                'title'       => esc_html__('Enable Credit Key Payment Gateway', 'credit-key-payment-gateway'),
+                'label'       => esc_html__('Enable/Disable', 'credit-key-payment-gateway'),
                 'type'        => 'checkbox',
                 'description' => '',
                 'default'     => 'no'
             ],
             'description'  => [
-                'title'       => esc_html__('Payment Method Description', 'credit_key'),
+                'title'       => esc_html__('Payment Method Description', 'credit-key-payment-gateway'),
                 'type'        => 'textarea',
-                'description' => esc_html__('Description under payment method in checkout.', 'credit_key'),
-                'default'     => esc_html__('Pay the order via Secret Key payment gateway.', 'credit_key'),
+                'description' => esc_html__('Description under payment method in checkout.', 'credit-key-payment-gateway'),
+                'default'     => esc_html__('Pay the order via Secret Key payment gateway.', 'credit-key-payment-gateway'),
             ],
             'min_checkout' => [
-                'title'       => esc_html__('Minimum Order Amount', 'credit_key'),
-                'label'       => esc_html__('Show/Hide', 'credit_key'),
+                'title'       => esc_html__('Minimum Order Amount', 'credit-key-payment-gateway'),
+                'label'       => esc_html__('Show/Hide', 'credit-key-payment-gateway'),
                 'type'        => 'number',
                 'description' => 'The minimum order amount to offer Credit Key as a payment method in checkout.',
                 'default'     => 0
             ],
             'is_test'      => [
-                'title'       => esc_html__('API Mode', 'credit_key'),
-                'label'       => esc_html__('Staging', 'credit_key'),
+                'title'       => esc_html__('API Mode', 'credit-key-payment-gateway'),
+                'label'       => esc_html__('Staging', 'credit-key-payment-gateway'),
                 'type'        => 'checkbox',
                 'description' => '',
                 'default'     => 'no'
             ],
             'public_key'   => [
-                'title' => esc_html__('Public Key', 'credit_key'),
+                'title' => esc_html__('Production Public Key', 'credit-key-payment-gateway'),
                 'type'  => 'text',
             ],
 
             'test_public_key' => [
-                'title' => esc_html__('Public Key', 'credit_key'),
+                'title' => esc_html__('Staging Public Key', 'credit-key-payment-gateway'),
                 'type'  => 'text',
             ],
 
             'shared_secret' => [
-                'title' => esc_html__('Shared Secret', 'credit_key'),
+                'title' => esc_html__('Production Shared Secret', 'credit-key-payment-gateway'),
                 'type'  => 'text',
             ],
 
             'test_shared_secret'             => [
-                'title' => esc_html__('Shared Secret', 'credit_key'),
+                'title' => esc_html__('Staging Shared Secret', 'credit-key-payment-gateway'),
                 'type'  => 'text',
             ],
+            'awaiting_status' => [
+                'title'       => esc_html__('Order Status While Awaiting Credit Key', 'credit-key-payment-gateway'),
+                'description' => esc_html__('Status of an order after the customer is sent to Credit Key and before the application is approved.', 'credit-key-payment-gateway'),
+                'type'        => 'select',
+                'default'     => 'pending',
+                'options'     => $this->awaiting_status_options(),
+            ],
             'product_page'                   => [
-                'title'       => esc_html__('Show Credit Key on product pages', 'credit_key'),
-                'label'       => esc_html__('Show the Credit Key under price label in product pages', 'credit_key'),
+                'title'       => esc_html__('Show Credit Key on product pages', 'credit-key-payment-gateway'),
+                'label'       => esc_html__('Show the Credit Key under price label in product pages', 'credit-key-payment-gateway'),
                 'type'        => 'checkbox',
                 'description' => '',
                 'default'     => 'no'
             ],
             'promo_message_product_selector' => [
-                'title'       => esc_html__('Custom selector for promo message on product page', 'credit_key'),
+                'title'       => esc_html__('Custom selector for promo message on product page', 'credit-key-payment-gateway'),
                 'type'        => 'text',
                 'description' => '',
             ],
             'min_product'                    => [
-                'title'       => esc_html__('Minimum Product Price', 'credit_key'),
-                'label'       => esc_html__('Show/Hide', 'credit_key'),
+                'title'       => esc_html__('Minimum Product Price', 'credit-key-payment-gateway'),
+                'label'       => esc_html__('Show/Hide', 'credit-key-payment-gateway'),
                 'type'        => 'number',
                 'description' => 'The minimum price for a product where the promotion should be displayed (in dollars).',
                 'default'     => 0
             ],
             'cart_page'                      => [
-                'title'       => esc_html__('Show Credit Key on Cart Page', 'credit_key'),
-                'label'       => esc_html__('Show the Credit Key under cart total on cart page', 'credit_key'),
+                'title'       => esc_html__('Show Credit Key on Cart Page', 'credit-key-payment-gateway'),
+                'label'       => esc_html__('Show the Credit Key under cart total on cart page', 'credit-key-payment-gateway'),
                 'type'        => 'checkbox',
                 'description' => '',
                 'default'     => 'no'
             ],
             'promo_message_cart_selector'    => [
-                'title'       => esc_html__('Custom selector for promo message on cart page', 'credit_key'),
+                'title'       => esc_html__('Custom selector for promo message on cart page', 'credit-key-payment-gateway'),
                 'type'        => 'text',
                 'description' => '',
             ],
             'min_cart'                       => [
-                'title'       => esc_html__('Minimum Cart Total', 'credit_key'),
-                'label'       => esc_html__('Show/Hide', 'credit_key'),
+                'title'       => esc_html__('Minimum Cart Total', 'credit-key-payment-gateway'),
+                'label'       => esc_html__('Show/Hide', 'credit-key-payment-gateway'),
                 'type'        => 'number',
                 'description' => 'The minimum cart total where the promotion should be displayed (in dollars).',
                 'default'     => 0
@@ -213,8 +260,8 @@ class WC_Credit_Key extends WC_Payment_Gateway
                 ]
             ],
             'logging'                        => [
-                'title'       => esc_html__('Enable logging', 'credit_key'),
-                'label'       => esc_html__('Enable/Disable', 'credit_key'),
+                'title'       => esc_html__('Enable logging', 'credit-key-payment-gateway'),
+                'label'       => esc_html__('Enable/Disable', 'credit-key-payment-gateway'),
                 'type'        => 'checkbox',
                 'description' => '',
                 'default'     => 'no'
@@ -224,15 +271,13 @@ class WC_Credit_Key extends WC_Payment_Gateway
 
     public function dashboard_payment_scripts($hook_suffix = '')
     {
-        if ('no' === $this->enabled) {
+        if ($hook_suffix !== 'woocommerce_page_wc-settings'
+            || ($_GET['page'] ?? '') !== 'wc-settings'
+            || ($_GET['section'] ?? '') !== $this->id) {
             return;
         }
 
-        if ($hook_suffix !== 'woocommerce_page_wc-settings') {
-            return;
-        }
-
-        wp_register_script('creditkey-dashboard-scripts', Main::$plugin_url . 'assets/js/scripts-dashboard.js', ['jquery'], defined('WP_DEBUG') && WP_DEBUG ? time() : '2.2');
+        wp_register_script('creditkey-dashboard-scripts', Main::$plugin_url . 'assets/js/scripts-dashboard.js', ['jquery'], Main::VERSION);
         wp_enqueue_script('creditkey-dashboard-scripts');
     }
 
@@ -249,7 +294,7 @@ class WC_Credit_Key extends WC_Payment_Gateway
 
     public function payment_scripts()
     {
-        wp_enqueue_style('credit-key-styles', Main::$plugin_url . 'assets/css/styles.css');
+        wp_enqueue_style('credit-key-styles', Main::$plugin_url . 'assets/css/styles.css', [], Main::VERSION);
     }
 
     public function lets_log($e)
@@ -408,15 +453,24 @@ class WC_Credit_Key extends WC_Payment_Gateway
         $order_items     = [];
         foreach ($order->get_items() as $key => $item) {
             $product       = $item->get_product();
-            $product_id    = $product->get_id();
-            $product_name  = $product->get_name();
-            $product_price = $product->get_price();
-            $product_sku   = $product->get_sku();
             $product_qty   = intval($item->get_quantity());
+            if ($product) {
+                $product_id    = $product->get_id();
+                $product_name  = $product->get_name();
+                $product_price = $product->get_price();
+                $product_sku   = $product->get_sku();
+                $regular_price = $product->get_regular_price();
+            } else {
+                $product_id    = $item->get_variation_id() ?: $item->get_product_id();
+                $product_name  = $item->get_name();
+                $product_price = $product_qty > 0 ? (float) $item->get_subtotal() / $product_qty : 0;
+                $product_sku   = '';
+                $regular_price = $product_price;
+            }
             $order_items[] = new CartItem($product_id, $product_name, $product_price, $product_sku, $product_qty, null, null);
 
-            $total           += $product->get_regular_price() * $product_qty;
-            $discount_amount += ($product->get_regular_price() - $product_price) * $product_qty;
+            $total           += $regular_price * $product_qty;
+            $discount_amount += ($regular_price - $product_price) * $product_qty;
         }
         $total           = number_format($total, 2, '.', '');
         $discount_amount = number_format($discount_amount + $order->get_total_discount(), 2, '.', '');
@@ -437,6 +491,35 @@ class WC_Credit_Key extends WC_Payment_Gateway
 
     public function process_payment($order_id)
     {
+        $release = $this->try_checkout_lock([(int) $order_id]);
+        if (!$release) {
+            throw new Exception(__('A Credit Key payment is already in progress for this order. Wait for it to finish before trying again.', 'credit-key-payment-gateway'));
+        }
+        try {
+            return $this->begin_payment($order_id);
+        } finally {
+            $release();
+        }
+    }
+
+    private function begin_payment($order_id)
+    {
+        $order = $this->read_checkout_order((int) $order_id);
+        if ($order && $order->get_meta('ck_checkout_completion_hold', true)) {
+            throw new Exception(__('This payment needs reconciliation. Please contact Credit Key support before trying again.', 'credit-key-payment-gateway'));
+        }
+        if ($order && (string) $order->get_meta('ck_remote_completion_id', true) !== '') {
+            throw new Exception(__('Credit Key has already completed this payment. Please return from the original checkout or contact support to finish the order instead of trying again.', 'credit-key-payment-gateway'));
+        }
+        if ($order && (string) $order->get_meta('ck_order_id', true) !== ''
+            && (string) $order->get_meta('ck_checkout_session_id', true) === '') {
+            throw new Exception(__('This order has a previous Credit Key payment attempt. Contact Credit Key support to verify its outcome before trying again.', 'credit-key-payment-gateway'));
+        }
+        if (!$order || $order->get_payment_method() !== $this->id || $order->is_paid()
+            || $order->has_status(['cancelled', 'refunded']) || $this->is_returned_order($order)) {
+            throw new Exception(__('This order cannot be paid with Credit Key.', 'credit-key-payment-gateway'));
+        }
+
         $order_data       = $this->get_order_data($order_id);
         $order_items      = $order_data['order_items'];
         $billing_address  = $order_data['billing_address'];
@@ -445,10 +528,6 @@ class WC_Credit_Key extends WC_Payment_Gateway
         $customerId       = $this->get_customer_id();
 
         $remoteId = $this->get_credit_key_merchant_order_id($order_id);
-
-        $order = wc_get_order($order_id);
-        $order->update_meta_data('ck_merchant_order_id', $remoteId);
-        $order->save();
 
         $returnUrl = home_url() . '/wc-api/credit_key?order_id=' . urlencode($order_id) . '&id=%CKKEY%';
 
@@ -465,7 +544,7 @@ class WC_Credit_Key extends WC_Payment_Gateway
         ]);
 
         Api::configure($this->api_url, $this->public_key, $this->shared_secret);
-        $customerCheckoutUrl = Checkout::beginCheckout(
+        $session = Checkout::beginCheckoutSession(
             $order_items,
             $billing_address,
             $shipping_address,
@@ -474,8 +553,33 @@ class WC_Credit_Key extends WC_Payment_Gateway
             $customerId,
             $returnUrl,
             $cancelUrl,
+            $returnUrl,
             'redirect'
         );
+
+        $customerCheckoutUrl = $session->checkout_url ?? null;
+        $session_id = $session->id ?? null;
+        if (!is_string($customerCheckoutUrl) || trim($customerCheckoutUrl) === ''
+            || !is_string($session_id) || $session_id === '' || sanitize_text_field($session_id) !== $session_id) {
+            throw new Exception(__('Credit Key could not start checkout. Please try again.', 'credit-key-payment-gateway'));
+        }
+
+        $order->update_meta_data('ck_merchant_order_id', $remoteId);
+        $order->update_meta_data('ck_checkout_session_id', $session_id);
+        $order->save_meta_data();
+        $order->read_meta_data(true);
+        if ($order->get_meta('ck_checkout_session_id', true) !== $session_id
+            || $order->get_meta('ck_merchant_order_id', true) !== $remoteId) {
+            throw new Exception(__('Credit Key could not start checkout. Please try again.', 'credit-key-payment-gateway'));
+        }
+
+        $awaiting_status = $this->awaiting_status();
+        $order->update_meta_data('ck_awaiting_status', $awaiting_status);
+        if (!$order->is_paid() && !$order->has_status(['cancelled', 'refunded', $awaiting_status]) && !$this->is_returned_order($order)) {
+            $order->update_status($awaiting_status, __('Customer sent to Credit Key.', 'credit-key-payment-gateway'));
+        } else {
+            $order->save();
+        }
 
         $this->log_debug([
             'action'            => 'credit_key_begin_checkout_after',
@@ -496,17 +600,7 @@ class WC_Credit_Key extends WC_Payment_Gateway
             $is_confirmed = $order ? $order->get_meta('ck_is_confirmed', true) : '';
 
             if ($is_confirmed) {
-                Api::configure($this->api_url, $this->public_key, $this->shared_secret);
-                $refund_order = Orders::refund($ck_order_id, $amount);
-                if ($order) {
-                    $total_refunded = (float) $order->get_meta('ck_refunded_amount', true) + (float) $amount;
-                    $order_total = (float) $order->get_total();
-                    $order->update_meta_data('ck_refunded_amount', $total_refunded);
-                    $order->update_meta_data('ck_is_refunded', $total_refunded >= $order_total);
-                    $order->save();
-                }
-
-                return true;
+                return $this->send_credit_key_refund($order, $ck_order_id, $amount);
             } else {
                 return false;
             }
@@ -514,12 +608,69 @@ class WC_Credit_Key extends WC_Payment_Gateway
         }
     }
 
-    public function webhook() {
-        if (isset($_GET['id'], $_GET['order_id'])) {
+    private function send_credit_key_refund($order, $ck_order_id, $amount)
+    {
+        $message = __('A previous Credit Key refund may have been processed. Contact Credit Key support to confirm the outcome before retrying.', 'credit-key-payment-gateway');
+        if ($order->get_meta('_ck_refund_pending_review', true) !== '') {
+            return new WP_Error('credit_key_refund_pending_review', $message);
+        }
 
-            $ck_order_id = sanitize_text_field(wp_unslash($_GET['id']));
-            $order_id = absint($_GET['order_id']);
-            $order = wc_get_order($order_id);
+        Api::configure($this->api_url, $this->public_key, $this->shared_secret);
+        try {
+            Orders::refund($ck_order_id, $amount);
+        } catch (UnknownOutcomeException $error) {
+            $order->update_meta_data('_ck_refund_pending_review', $amount);
+            $order->save_meta_data();
+            $order->add_order_note(sprintf(
+                __('Credit Key could not confirm the outcome of a refund for %1$s (Credit Key order %2$s).', 'credit-key-payment-gateway'),
+                wc_format_decimal($amount, wc_get_price_decimals()),
+                $ck_order_id
+            ) . ' ' . $message);
+            return new WP_Error('credit_key_refund_pending_review', $message);
+        }
+
+        $total_refunded = (float) $order->get_meta('ck_refunded_amount', true) + (float) $amount;
+        $order->update_meta_data('ck_refunded_amount', $total_refunded);
+        $order->update_meta_data('ck_is_refunded', $total_refunded >= (float) $order->get_total());
+        $order->save_meta_data();
+
+        return true;
+    }
+
+    public function webhook() {
+        if (!isset($_GET['id'], $_GET['order_id'])) {
+            wp_die();
+            return;
+        }
+        $ck_order_id = sanitize_text_field(wp_unslash($_GET['id']));
+        $order_number = sanitize_text_field(wp_unslash($_GET['order_id']));
+        $order_id = ctype_digit($order_number) ? (int) $order_number : 0;
+        $legacy_id = $this->legacy_callback_order_id($order_number);
+        if (!$order_id && !$legacy_id) {
+            wp_safe_redirect(wc_get_checkout_url());
+            exit;
+        }
+        $release = $this->try_checkout_lock([$order_id, $legacy_id]);
+        if (!$release) {
+            header('Retry-After: 5');
+            wp_die(esc_html__('A Credit Key payment is already in progress for this order. Try this return again shortly.', 'credit-key-payment-gateway'), '', ['response' => 503]);
+            return;
+        }
+        try {
+            $this->handle_webhook($ck_order_id, $order_number, $order_id, $legacy_id);
+        } finally {
+            $release();
+        }
+    }
+
+    private function handle_webhook(string $ck_order_id, string $order_number, int $order_id, int $legacy_id)
+    {
+        if ($order_id || $legacy_id) {
+            $order = $this->read_checkout_order($order_id);
+            $legacy_order = $legacy_id === $order_id ? $order : $this->read_checkout_order($legacy_id);
+            if ($legacy_order && $legacy_order->get_payment_method() !== $this->id) {
+                $legacy_order = null;
+            }
 
             $this->log_debug([
                 'action'      => 'credit_key_webhook_received',
@@ -527,7 +678,7 @@ class WC_Credit_Key extends WC_Payment_Gateway
                 'ck_order_id' => $ck_order_id,
             ]);
 
-            if (!$order) {
+            if (!$order && !$legacy_order) {
                 $this->log_debug([
                     'action'   => 'credit_key_webhook_redirect',
                     'reason'   => 'missing_order',
@@ -538,7 +689,7 @@ class WC_Credit_Key extends WC_Payment_Gateway
                 exit;
             }
 
-            if ($order->get_payment_method() !== $this->id) {
+            if (!$legacy_order && $order->get_payment_method() !== $this->id) {
                 $this->log_debug([
                     'action'         => 'credit_key_webhook_redirect',
                     'reason'         => 'wrong_payment_method',
@@ -551,8 +702,6 @@ class WC_Credit_Key extends WC_Payment_Gateway
             }
 
             Api::configure($this->api_url, $this->public_key, $this->shared_secret);
-            $stored_merchant_id = $order->get_meta('ck_merchant_order_id', true);
-            $expected_merchant_id = $stored_merchant_id ?: $this->get_credit_key_merchant_order_id($order->get_id());
             $remote_order = null;
 
             try {
@@ -562,23 +711,40 @@ class WC_Credit_Key extends WC_Payment_Gateway
                 $this->log_debug([
                     'action'      => 'credit_key_find_order_skipped',
                     'reason'      => 'find_order_failed',
-                    'order_id'    => $order->get_id(),
+                    'order_id'    => ($order ?: $legacy_order)->get_id(),
                     'ck_order_id' => $ck_order_id,
                 ]);
             }
 
-            if (
-                $remote_order
-                && (string) $remote_order->getMerchantOrderId() !== ''
-                && (string) $remote_order->getMerchantOrderId() !== (string) $expected_merchant_id
-            ) {
+            $remote_merchant_id = $remote_order ? (string) $remote_order->getMerchantOrderId() : '';
+            $internal_order = $order
+                && $order->get_payment_method() === $this->id
+                && ctype_digit($order_number)
+                && (string) $order->get_id() === $order_number ? $order : null;
+            if ($internal_order && $legacy_id === $order_id) {
+                $legacy_order = null;
+            }
+            $expected_merchant_id = $internal_order ? $this->callback_merchant_order_id($internal_order) : '';
+            $internal_matches = $internal_order && $this->checkout_callback_matches($internal_order, $ck_order_id, $remote_order);
+            $legacy_matches = $legacy_order && $this->checkout_callback_matches($legacy_order, $ck_order_id, $remote_order);
+
+            if ($internal_matches && $legacy_matches) {
+                $internal_matches = false;
+                $legacy_matches = false;
+            } elseif ($legacy_matches) {
+                $order = $legacy_order;
+                $expected_merchant_id = $this->callback_merchant_order_id($order);
+                $internal_matches = true;
+            }
+
+            if (!$internal_matches) {
                 $this->log_debug([
                     'action'              => 'credit_key_webhook_redirect',
                     'reason'              => 'merchant_order_id_mismatch',
-                    'order_id'            => $order->get_id(),
+                    'order_id'            => $order_id,
                     'ck_order_id'         => $ck_order_id,
                     'expected_merchant_id' => $expected_merchant_id,
-                    'remote_merchant_id'  => $remote_order->getMerchantOrderId(),
+                    'remote_merchant_id'  => $remote_merchant_id,
                     'redirect'            => wc_get_checkout_url(),
                 ]);
                 wp_safe_redirect(wc_get_checkout_url());
@@ -627,11 +793,36 @@ class WC_Credit_Key extends WC_Payment_Gateway
                 'merchant_order_id' => $expected_merchant_id,
             ]);
 
-            try {
-                $complete_checkout = Checkout::completeCheckout($ck_order_id);
-            } catch (Throwable $e) {
-                $this->lets_log($e);
-                $complete_checkout = false;
+            $completion_error = '';
+            $remote_completion_replayed = $order->get_meta('ck_remote_completion_id', true) === $ck_order_id;
+            if ($remote_completion_replayed) {
+                $complete_checkout = true;
+            } else {
+                $hold = ['session_id' => $ck_order_id, 'reason' => 'unknown_outcome'];
+                $order->update_meta_data('ck_checkout_completion_hold', $hold);
+                $order->save_meta_data();
+                $order->read_meta_data(true);
+                if ($order->get_meta('ck_checkout_completion_hold', true) !== $hold) {
+                    wp_safe_redirect(wc_get_checkout_url());
+                    exit;
+                }
+
+                try {
+                    $complete_checkout = Checkout::completeCheckout($ck_order_id);
+                } catch (CheckoutIdentityConflictException $e) {
+                    $this->record_checkout_identity_conflict($order, $ck_order_id);
+                    wp_safe_redirect(wc_get_checkout_url());
+                    exit;
+                } catch (ApiUnauthorizedException | InvalidRequestException | NotFoundException $e) {
+                    $this->lets_log($e);
+                    $complete_checkout = false;
+                    $completion_error = $this->checkout_failure_detail($e);
+                } catch (Throwable $e) {
+                    $this->note_checkout_completion_hold($order, 'unknown_outcome', $this->checkout_failure_detail($e));
+                    $this->lets_log($e);
+                    wp_safe_redirect(wc_get_checkout_url());
+                    exit;
+                }
             }
 
             $this->log_debug([
@@ -644,39 +835,73 @@ class WC_Credit_Key extends WC_Payment_Gateway
 
             if ($complete_checkout) {
 
-                if (!$remote_order) {
+                if (!$remote_completion_replayed && $remote_merchant_id === '') {
                     try {
                         $remote_order = Orders::find($ck_order_id);
-                    } catch (Exception $e) {
+                        if (!$remote_order || (string) $remote_order->getOrderId() === '') {
+                            throw new UnexpectedValueException('Unreadable Credit Key order after completion.');
+                        }
+                    } catch (NotFoundException $e) {
                         $this->lets_log($e);
+                    } catch (Throwable $e) {
+                        $this->note_checkout_completion_hold($order, 'unknown_outcome', $this->checkout_failure_detail($e));
+                        $this->lets_log($e);
+                        wp_safe_redirect(wc_get_checkout_url());
+                        exit;
                     }
                 }
 
-                if (
-                    $remote_order
-                    && (string) $remote_order->getMerchantOrderId() !== ''
-                    && (string) $remote_order->getMerchantOrderId() !== (string) $expected_merchant_id
-                ) {
+                $verified_merchant_id = $remote_order ? (string) $remote_order->getMerchantOrderId() : '';
+                if ($remote_order && !$this->checkout_remote_identity_matches($order, $ck_order_id, $remote_order)) {
+                    $this->record_checkout_identity_conflict($order, $ck_order_id);
                     $this->log_debug([
                         'action'              => 'credit_key_webhook_redirect',
                         'reason'              => 'merchant_order_id_mismatch_after_complete',
                         'order_id'            => $order->get_id(),
                         'ck_order_id'         => $ck_order_id,
                         'expected_merchant_id' => $expected_merchant_id,
-                        'remote_merchant_id'  => $remote_order->getMerchantOrderId(),
+                        'remote_merchant_id'  => $verified_merchant_id,
                         'redirect'            => wc_get_checkout_url(),
                     ]);
                     wp_safe_redirect(wc_get_checkout_url());
                     exit;
                 }
 
+                if (!$remote_completion_replayed) {
+                    $order->update_meta_data('ck_remote_completion_id', $ck_order_id);
+                }
+                if ($verified_merchant_id !== '' && $order->get_meta('ck_merchant_order_id', true) === '') {
+                    $order->update_meta_data('ck_merchant_order_id', $verified_merchant_id);
+                }
                 $order->update_meta_data('ck_order_id', $ck_order_id);
-                $order->save();
-                $order->add_order_note(esc_html__('Order paid via Credit Key.', 'credit_key'), 1);
+                $order->save_meta_data();
+                $order->read_meta_data(true);
+                if ($order->get_meta('ck_remote_completion_id', true) !== $ck_order_id
+                    || $order->get_meta('ck_order_id', true) !== $ck_order_id
+                    || ($verified_merchant_id !== '' && $order->get_meta('ck_merchant_order_id', true) !== $verified_merchant_id)) {
+                    wp_safe_redirect(wc_get_checkout_url());
+                    exit;
+                }
+                if (!$remote_completion_replayed && !$this->release_checkout_completion_hold($order)) {
+                    wp_safe_redirect(wc_get_checkout_url());
+                    exit;
+                }
                 $order->payment_complete($ck_order_id);
+                $order = wc_get_order($order->get_id());
+                if (!$order->is_paid()) {
+                    $this->log_debug([
+                        'action'      => 'credit_key_webhook_redirect',
+                        'reason'      => 'payment_not_persisted',
+                        'order_id'    => $order->get_id(),
+                        'ck_order_id' => $ck_order_id,
+                        'redirect'    => wc_get_checkout_url(),
+                    ]);
+                    wp_safe_redirect(wc_get_checkout_url());
+                    exit;
+                }
+                $order->add_order_note(esc_html__('Order paid via Credit Key.', 'credit-key-payment-gateway'), 1);
                 $order->update_meta_data('ck_checkout_completed', true);
                 $order->save();
-                $order = wc_get_order($order->get_id());
                 $this->log_debug([
                     'action'      => 'credit_key_post_payment_complete',
                     'order_id'    => $order->get_id(),
@@ -715,6 +940,9 @@ class WC_Credit_Key extends WC_Payment_Gateway
                 exit;
 
             } else {
+                $this->release_checkout_completion_hold($order);
+                $note = __('Credit Key could not complete checkout.', 'credit-key-payment-gateway');
+                $order->add_order_note($completion_error === '' ? $note : $note . ' ' . $completion_error);
                 $this->log_debug([
                     'action'      => 'credit_key_webhook_redirect',
                     'reason'      => 'complete_checkout_failed',
@@ -787,7 +1015,7 @@ class WC_Credit_Key extends WC_Payment_Gateway
     public function call_credit_key_order_cancel($order_id)
     {
         $order = wc_get_order($order_id);
-        if (!$order || $order->get_payment_method() != $this->id) {
+        if (!$order || $order->get_payment_method() != $this->id || $order->get_meta('ck_is_cancelled', true)) {
             return;
         }
 
@@ -843,10 +1071,8 @@ class WC_Credit_Key extends WC_Payment_Gateway
                     $remaining_refund_amount = max(0, $target_refund_amount - $refunded_amount);
 
                     if (!$is_refunded && $remaining_refund_amount > 0) {
-                        Api::configure($this->api_url, $this->public_key, $this->shared_secret);
-                        Orders::refund($ck_order_id, $remaining_refund_amount);
-                        $refunded_amount += $remaining_refund_amount;
-                        $order->update_meta_data('ck_refunded_amount', $refunded_amount);
+                        $this->send_credit_key_refund($order, $ck_order_id, $remaining_refund_amount);
+                        return;
                     }
                 }
                 $order_total = (float) $order->get_total();
@@ -857,6 +1083,11 @@ class WC_Credit_Key extends WC_Payment_Gateway
         } catch (Exception $e) {
             $this->lets_log($e);
         }
+    }
+
+    public function sync_saved_order($order)
+    {
+        $this->call_credit_key_order_update($order->get_id());
     }
 
     public function call_credit_key_order_update($order_id)
@@ -987,15 +1218,140 @@ class WC_Credit_Key extends WC_Payment_Gateway
     public function change_gateway_icon($icon, $gateway_id)
     {
         if ($gateway_id === Main::$gateway_id) {
-            $icon = '<img src="' . Main::$plugin_url . 'assets/images/credit-key-payment-method-new-logo.svg' . '" alt="' . __('Pay with Credit Key', 'credit_key') . '"> ';
+            $icon = '<img src="' . Main::$plugin_url . 'assets/images/credit-key-payment-method-new-logo.svg' . '" alt="' . __('Pay with Credit Key', 'credit-key-payment-gateway') . '"> ';
         }
         return $icon;
     }
 
-    private function get_credit_key_merchant_order_id($order_id) {
-        $order = wc_get_order($order_id);
+    private function read_checkout_order(int $order_id)
+    {
+        $order = $order_id > 0 ? wc_get_order($order_id) : false;
+        if ($order) {
+            $order->read_meta_data(true);
+        }
+        return $order;
+    }
 
-        return $order ? (string) $order->get_order_number() : (string) $order_id;
+    private function try_checkout_lock(array $order_ids): ?Closure
+    {
+        global $wpdb;
+
+        $table = $wpdb->options;
+        $owner = wp_generate_uuid4();
+        $held = [];
+        $release = static function () use ($wpdb, $table, $owner, &$held) {
+            foreach ($held as $name) {
+                $wpdb->delete($table, ['option_name' => $name, 'option_value' => $owner]);
+            }
+            $held = [];
+        };
+        register_shutdown_function($release);
+
+        foreach (array_unique($order_ids) as $order_id) {
+            if ($order_id <= 0) {
+                continue;
+            }
+            $name = 'ck_checkout_lock_' . $order_id;
+            $inserted = $wpdb->query($wpdb->prepare(
+                "INSERT IGNORE INTO {$table} (option_name, option_value, autoload) VALUES (%s, %s, 'no')",
+                $name,
+                $owner
+            ));
+            if ($inserted !== 1) {
+                $release();
+                return null;
+            }
+            $held[] = $name;
+        }
+        return $release;
+    }
+
+    private function legacy_callback_order_id(string $order_number): int
+    {
+        $default_id = function_exists('wc_sequential_order_numbers')
+            ? wc_sequential_order_numbers()->find_order_by_order_number($order_number)
+            : 0;
+        return (int) apply_filters('woocommerce_credit_key_order_id_from_number', $default_id, $order_number);
+    }
+
+    private function callback_merchant_order_id($order): string
+    {
+        return (string) ($order->get_meta('ck_merchant_order_id', true) ?: $this->get_published_merchant_order_id($order->get_id()));
+    }
+
+    private function checkout_failure_detail(Throwable $error): string
+    {
+        $credentials = array_filter([$this->public_key, $this->shared_secret]);
+        return sanitize_text_field(str_replace($credentials, '[redacted]', $error->getMessage()));
+    }
+
+    private function release_checkout_completion_hold($order): bool
+    {
+        $order->delete_meta_data('ck_checkout_completion_hold');
+        $order->save_meta_data();
+        $order->read_meta_data(true);
+        return !$order->meta_exists('ck_checkout_completion_hold');
+    }
+
+    private function record_checkout_identity_conflict($order, string $session_id): void
+    {
+        $order->update_meta_data('ck_checkout_completion_hold', ['session_id' => $session_id, 'reason' => 'identity_conflict']);
+        $order->save_meta_data();
+        $this->note_checkout_completion_hold($order, 'identity_conflict');
+    }
+
+    private function note_checkout_completion_hold($order, string $reason, string $detail = ''): void
+    {
+        $note = $reason === 'identity_conflict'
+            ? __('Credit Key reported a conflicting order identity during checkout completion. Contact Credit Key support to reconcile this attempt before retrying.', 'credit-key-payment-gateway')
+            : __('Credit Key checkout completion could not be verified. Contact Credit Key support to reconcile this attempt before retrying.', 'credit-key-payment-gateway');
+        $order->add_order_note($detail === '' ? $note : $note . ' ' . $detail);
+    }
+
+    private function checkout_callback_matches($order, string $session_id, $remote_order): bool
+    {
+        if ($order->get_meta('ck_checkout_completion_hold', true)
+            || $session_id === '' || ($remote_order && !$this->checkout_remote_identity_matches($order, $session_id, $remote_order))) {
+            return false;
+        }
+
+        $remote_merchant_id = $remote_order ? (string) $remote_order->getMerchantOrderId() : '';
+
+        $saved_match = false;
+        foreach (['ck_checkout_session_id', 'ck_remote_completion_id', 'ck_order_id'] as $key) {
+            $saved_id = (string) $order->get_meta($key, true);
+            if ($saved_id !== '') {
+                if ($saved_id !== $session_id) {
+                    return false;
+                }
+                $saved_match = $saved_match || $key !== 'ck_order_id'
+                    || $order->is_paid() || $order->get_meta('ck_checkout_completed', true);
+            }
+        }
+
+        return $saved_match || $remote_merchant_id !== '';
+    }
+
+    private function checkout_remote_identity_matches($order, string $session_id, $remote_order): bool
+    {
+        $merchant_id = (string) $remote_order->getMerchantOrderId();
+        return (string) $remote_order->getOrderId() === $session_id
+            && ($merchant_id === '' || $merchant_id === $this->callback_merchant_order_id($order));
+    }
+
+    private function get_credit_key_merchant_order_id($order_id): string {
+        $order = wc_get_order($order_id);
+        $order_number = $order ? $order->get_order_number() : $order_id;
+        return (string) apply_filters('woocommerce_credit_key_order_number', $order_number, $order_id);
+    }
+
+    private function get_published_merchant_order_id($order_id): string {
+        $order = wc_get_order($order_id);
+        $order_number = $order_id;
+        if ($order && function_exists('wc_sequential_order_numbers')) {
+            $order_number = $order->get_meta('_order_number', true, 'edit') ?: $order_id;
+        }
+        return (string) apply_filters('woocommerce_credit_key_order_number', $order_number, $order_id);
     }
 
     public function prevent_unauthorized_status_change($order) {

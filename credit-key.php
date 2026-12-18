@@ -7,14 +7,16 @@ namespace CreditKey;
  * Description: Flexible B2B Financing for Your Customers
  * Author: Credit Key
  * Author URI: https://www.creditkey.com
- * Version: 2.2
- * Text Domain: credit_key
- * WC tested up to: 10.5.3
+ * Version: 2.4.0
+ * Text Domain: credit-key-payment-gateway
+ * WC tested up to: 11.3.2
  * WC requires at least: 8.4
  */
 
 class Main
 {
+    public const VERSION = '2.4.0';
+
     private static $instance;
     public static $plugin_url;
     public static $gateway_id;
@@ -39,7 +41,7 @@ class Main
         $country = $woo_countries->get_base_country();
         if ( $country != 'US' ) { ?>
             <div class="error notice">
-                <p><?php _e('Credit Key requires "United States" to be a default country.', 'credit_key'); ?></p>
+                <p><?php _e('Credit Key requires "United States" to be a default country.', 'credit-key-payment-gateway'); ?></p>
             </div>
             <?php
         }
@@ -70,6 +72,9 @@ class Main
             require_once 'sdk/Exceptions/InvalidRequestException.php';
             require_once 'sdk/Exceptions/NotFoundException.php';
             require_once 'sdk/Exceptions/OperationErrorException.php';
+            require_once 'sdk/Exceptions/UnknownOutcomeException.php';
+            require_once 'sdk/Exceptions/ConflictResponseException.php';
+            require_once 'sdk/Exceptions/CheckoutIdentityConflictException.php';
 
             /* Business Logic */
             require_once 'sdk/Api.php';
@@ -104,7 +109,7 @@ class Main
     public function settingsLink($links)
     {
         $url = admin_url('admin.php?page=wc-settings&tab=checkout&section=' . self::$gateway_id);
-        $settings_link = '<a href="' . esc_url($url) . '">' . esc_html__('Settings', 'credit_key') . '</a>';
+        $settings_link = '<a href="' . esc_url($url) . '">' . esc_html__('Settings', 'credit-key-payment-gateway') . '</a>';
         array_unshift($links, $settings_link);
         return $links;
     }

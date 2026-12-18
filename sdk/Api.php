@@ -82,6 +82,8 @@
 
         private static function executeAndDecode($curl)
         {
+            curl_setopt($curl, CURLOPT_CONNECTTIMEOUT, 10);
+            curl_setopt($curl, CURLOPT_TIMEOUT, 30);
             $response = curl_exec($curl);
             $status = curl_getinfo($curl, CURLINFO_RESPONSE_CODE);
             $curlError = curl_error($curl);
@@ -92,15 +94,19 @@
             if ($curlError) {
                 $errorMessage .= ': ' . $curlError;
             } elseif ($response) {
-                $errorMessage .= ': ' . $response;
+                $errorMessage .= ': ' . substr($response, 0, 500);
             }
 
-            if ($status == 401)
+            if ($response === false || $status >= 500)
+                throw new \CreditKey\Exceptions\UnknownOutcomeException($errorMessage);
+            else if ($status == 401)
                 throw new \CreditKey\Exceptions\ApiUnauthorizedException($errorMessage);
             else if ($status == 404)
                 throw new \CreditKey\Exceptions\NotFoundException($errorMessage);
             else if ($status == 400)
                 throw new \CreditKey\Exceptions\InvalidRequestException($errorMessage);
+            else if ($status == 409)
+                throw new \CreditKey\Exceptions\ConflictResponseException($errorMessage, json_decode($response));
             else if ($status != 200)
                 throw new \CreditKey\Exceptions\OperationErrorException($errorMessage);
 
