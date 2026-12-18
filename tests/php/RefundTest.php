@@ -94,13 +94,17 @@ final class RefundTest extends CkTestCase
         $saved = wc_get_order($orderId);
         self::assertSame($expected, (float) $saved->get_meta('_ck_refund_pending_review'));
         self::assertSame(0.0, (float) $saved->get_meta('ck_refunded_amount'));
+        self::assertFalse((bool) $saved->get_meta('ck_is_refunded'));
         self::assertCount(0, $saved->get_refunds());
         $notes = wc_get_order_notes(['order_id' => $orderId]);
         self::assertStringContainsString('Contact Credit Key', implode("\n", array_column($notes, 'content')));
 
-        self::assertWPError($this->refund($saved, 40));
+        $retry = $this->refund($saved, 40);
+        self::assertWPError($retry);
+        self::assertStringContainsString('Contact Credit Key', $retry->get_error_message());
         $this->gateway()->call_credit_key_order_refund($orderId);
         self::assertCount(1, CreditKeyFake::calls('/ecomm/refund'));
+        self::assertSame(0.0, (float) wc_get_order($orderId)->get_meta('ck_refunded_amount'));
 
         $saved->update_meta_data('ck_refunded_amount', $expected);
         $saved->update_meta_data('ck_is_refunded', $statusDriven);
@@ -112,11 +116,42 @@ final class RefundTest extends CkTestCase
 
     public static function ambiguousRefunds(): array
     {
-        return [
+        $responses = [
             'direct timeout after headers' => [false, ['status' => 200, 'curl_error' => 'Operation timed out']],
             'status refund timeout before headers' => [true, ['status' => 0, 'curl_error' => 'Operation timed out']],
             'status refund server error' => [true, ['status' => 500]],
         ];
+        $order = [
+            'id' => 'ck_123', 'status' => 'approved', 'capture_status' => 'captured',
+            'amount' => 100, 'refunded_amount' => 0, 'items' => [],
+            'merchant_order_id' => null, 'merchant_status' => null, 'shipping_address' => null,
+        ];
+        foreach ([
+            'non-JSON' => ['raw' => 'not JSON'],
+            'empty object' => ['raw' => '{}'],
+            'matching ID without order data' => ['body' => ['id' => 'ck_123']],
+            'missing refund total' => ['body' => array_diff_key($order, ['refunded_amount' => true])],
+            'malformed item' => ['body' => array_replace($order, ['items' => [null]])],
+            'wrong order' => ['body' => array_replace($order, ['id' => 'ck_other'])],
+        ] as $name => $response) {
+            $responses['direct: ' . $name] = [false, $response];
+            $responses['status: ' . $name] = [true, $response];
+        }
+        return $responses;
+    }
+
+    public function test_matching_acknowledgement_does_not_require_optional_order_details_or_a_balance_delta(): void
+    {
+        $order = $this->refundableOrder();
+        CreditKeyFake::script('/ecomm/refund', ['body' => [
+            'id' => 'ck_123', 'status' => 'approved', 'capture_status' => 'captured',
+            'amount' => 100, 'refunded_amount' => 0, 'items' => [],
+            'amount_remaining' => 100,
+        ]]);
+
+        self::assertInstanceOf(\WC_Order_Refund::class, $this->refund($order, 40));
+        $this->assertRefunds($order, [40.0], false);
+        self::assertSame('', wc_get_order($order->get_id())->get_meta('_ck_refund_pending_review'));
     }
 
     public function test_definite_rejection_does_not_block_corrected_refund(): void

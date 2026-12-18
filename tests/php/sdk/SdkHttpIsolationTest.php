@@ -8,6 +8,7 @@ use CreditKey\Api;
 use CreditKey\Checkout;
 use CreditKey\Exceptions\ApiUnauthorizedException;
 use CreditKey\Exceptions\InvalidRequestException;
+use CreditKey\Exceptions\UnknownOutcomeException;
 use CreditKey\Models\Address;
 use CreditKey\Models\CartItem;
 use CreditKey\Models\Charges;
@@ -79,6 +80,26 @@ final class SdkHttpIsolationTest extends TestCase
         self::assertCount(1, $calls);
         self::assertSame('ck_refund', $calls[0]['body']['id']);
         self::assertSame(12.34, $calls[0]['body']['amount']);
+    }
+
+    /** @dataProvider incompleteRefundDetails */
+    public function test_refund_rejects_incomplete_order_details(array $details): void
+    {
+        CreditKeyFake::script('/ecomm/refund', ['body' => $details + [
+            'id' => 'ck_refund', 'status' => 'approved', 'amount' => 100,
+            'refunded_amount' => 40, 'items' => [],
+        ]]);
+
+        $this->expectException(UnknownOutcomeException::class);
+        Orders::refund('ck_refund', 40);
+    }
+
+    public static function incompleteRefundDetails(): array
+    {
+        return [
+            'empty item object' => [['items' => [(object) []]]],
+            'empty shipping address object' => [['shipping_address' => (object) []]],
+        ];
     }
 
     public function test_lookup_uses_get_with_merchant_order_id(): void

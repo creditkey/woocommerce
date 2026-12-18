@@ -1,9 +1,10 @@
 # Reconcile a Credit Key refund hold
 
-An incomplete response or server error from Credit Key may mean the refund
-already took effect. Both the WooCommerce gateway refund and the automatic
-refund on transition to `refunded` stop sending refunds for that order while
-its hold is present. The order note identifies the Credit Key order and
+An incomplete or unreadable response, a response for a different Credit Key
+order, or a server error may mean the refund already took effect. Both the
+WooCommerce gateway refund and the automatic refund on transition to
+`refunded` stop sending refunds for that order while its hold is present.
+The order note identifies the Credit Key order and
 attempted amount; the note timestamp identifies the attempt.
 
 1. Give the note details to Credit Key support. Get confirmation that the
