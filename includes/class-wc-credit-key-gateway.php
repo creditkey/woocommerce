@@ -3,6 +3,7 @@
 use CreditKey\Api;
 use CreditKey\Checkout;
 use CreditKey\Exceptions\ApiUnauthorizedException;
+use CreditKey\Exceptions\CheckoutIdentityConflictException;
 use CreditKey\Exceptions\InvalidRequestException;
 use CreditKey\Exceptions\NotFoundException;
 use CreditKey\Exceptions\UnknownOutcomeException;
@@ -808,6 +809,10 @@ class WC_Credit_Key extends WC_Payment_Gateway
 
                 try {
                     $complete_checkout = Checkout::completeCheckout($ck_order_id);
+                } catch (CheckoutIdentityConflictException $e) {
+                    $this->record_checkout_identity_conflict($order, $ck_order_id);
+                    wp_safe_redirect(wc_get_checkout_url());
+                    exit;
                 } catch (ApiUnauthorizedException | InvalidRequestException | NotFoundException $e) {
                     $this->lets_log($e);
                     $complete_checkout = false;
@@ -848,9 +853,7 @@ class WC_Credit_Key extends WC_Payment_Gateway
 
                 $verified_merchant_id = $remote_order ? (string) $remote_order->getMerchantOrderId() : '';
                 if ($remote_order && !$this->checkout_remote_identity_matches($order, $ck_order_id, $remote_order)) {
-                    $order->update_meta_data('ck_checkout_completion_hold', ['session_id' => $ck_order_id, 'reason' => 'identity_conflict']);
-                    $order->save_meta_data();
-                    $this->note_checkout_completion_hold($order, 'identity_conflict');
+                    $this->record_checkout_identity_conflict($order, $ck_order_id);
                     $this->log_debug([
                         'action'              => 'credit_key_webhook_redirect',
                         'reason'              => 'merchant_order_id_mismatch_after_complete',
@@ -1288,6 +1291,13 @@ class WC_Credit_Key extends WC_Payment_Gateway
         $order->save_meta_data();
         $order->read_meta_data(true);
         return !$order->meta_exists('ck_checkout_completion_hold');
+    }
+
+    private function record_checkout_identity_conflict($order, string $session_id): void
+    {
+        $order->update_meta_data('ck_checkout_completion_hold', ['session_id' => $session_id, 'reason' => 'identity_conflict']);
+        $order->save_meta_data();
+        $this->note_checkout_completion_hold($order, 'identity_conflict');
     }
 
     private function note_checkout_completion_hold($order, string $reason, string $detail = ''): void

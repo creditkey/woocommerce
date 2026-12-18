@@ -481,7 +481,7 @@ final class WebhookTest extends CkTestCase
     public function test_completion_hold_blocks_further_mutations(array $response, string $reason, ?array $postLookup = null): void
     {
         $order = $this->placeOrder(true);
-        if ($reason === 'identity_conflict') {
+        if ($reason === 'identity_conflict' && $postLookup === null) {
             CreditKeyFake::script('/ecomm/find_order', ['status' => 404]);
             CreditKeyFake::script('/ecomm/find_order', ['body' => [
                 'id' => 'ck_123', 'merchant_order_id' => 'different-order',
@@ -526,6 +526,19 @@ final class WebhookTest extends CkTestCase
     {
         return [
             'contradictory identity' => [['body' => ['success' => true]], 'identity_conflict'],
+            'contradictory acknowledgement, lookup unavailable' => [
+                ['body' => ['success' => true, 'id' => 'ck_different']], 'identity_conflict', ['status' => 404],
+            ],
+            'malformed conflict' => [['status' => 409, 'raw' => '{'], 'unknown_outcome'],
+            'unrecognized conflict' => [
+                ['status' => 409, 'body' => ['success' => false, 'result' => 'other', 'id' => 'ck_123']], 'unknown_outcome',
+            ],
+            'wrong-session conflict' => [
+                ['status' => 409, 'body' => ['success' => false, 'result' => 'checkout_pending', 'id' => 'ck_different']], 'unknown_outcome',
+            ],
+            'non-boolean conflict' => [
+                ['status' => 409, 'body' => ['success' => 'false', 'result' => 'checkout_pending', 'id' => 'ck_123']], 'unknown_outcome',
+            ],
             'server error' => [['status' => 500], 'unknown_outcome'],
             'lost response' => [['status' => 0, 'curl_error' => 'Synthetic timeout'], 'unknown_outcome'],
             'invalid JSON' => [['raw' => 'not JSON'], 'unknown_outcome'],
@@ -536,12 +549,12 @@ final class WebhookTest extends CkTestCase
         ];
     }
 
-    public function test_definitive_completion_rejection_keeps_same_session_retryable(): void
+    /** @dataProvider definitiveCompletionRejections */
+    public function test_definitive_completion_rejection_keeps_same_session_retryable(array $response): void
     {
         $order = $this->placeOrder(false);
         $holdAtPost = null;
-        CreditKeyFake::script('/ecomm/complete_checkout', [
-            'body' => ['success' => false],
+        CreditKeyFake::script('/ecomm/complete_checkout', $response + [
             'observe' => static function () use ($order, &$holdAtPost): void {
                 $saved = wc_get_order($order->get_id());
                 $saved->read_meta_data(true);
@@ -554,13 +567,29 @@ final class WebhookTest extends CkTestCase
         self::assertSame('ck_123', $saved->get_meta('ck_checkout_session_id'));
         self::assertEmpty($saved->get_meta('ck_checkout_completion_hold'));
         self::assertFalse($saved->is_paid());
+        self::assertEmpty($saved->get_meta('ck_remote_completion_id'));
+        self::assertCount(1, CreditKeyFake::calls('/ecomm/complete_checkout'));
+        CreditKeyFake::script('/ecomm/find_order', ['status' => 404, 'times' => 2]);
+        CreditKeyFake::script('/ecomm/complete_checkout', ['body' => ['success' => true, 'id' => 'ck_123']]);
+        self::assertSame($order->get_checkout_order_received_url(), $this->followReturn()['location']);
         self::assertSame($order->get_checkout_order_received_url(), $this->followReturn()['location']);
         self::assertCount(1, CreditKeyFake::calls('/ecomm/begin_checkout'));
-        self::assertCount(2, CreditKeyFake::calls('/ecomm/complete_checkout'));
+        self::assertSame(['ck_123', 'ck_123'], array_map(static function ($call) {
+            return $call['body']['id'];
+        }, CreditKeyFake::calls('/ecomm/complete_checkout')));
         $saved = wc_get_order($order->get_id());
         self::assertTrue($saved->is_paid());
         self::assertSame('ck_123', $saved->get_meta('ck_remote_completion_id'));
         self::assertEmpty($saved->get_meta('ck_checkout_completion_hold'));
+    }
+
+    public static function definitiveCompletionRejections(): array
+    {
+        $responses = ['explicit rejection' => [['body' => ['success' => false]]]];
+        foreach (['checkout_pending', 'checkout_not_completed', 'pay_now_pending', 'pay_now_not_completed'] as $result) {
+            $responses[$result] = [['status' => 409, 'body' => ['success' => false, 'result' => $result, 'id' => 'ck_123']]];
+        }
+        return $responses;
     }
 
     public function test_missing_provisional_hold_stops_before_completion(): void

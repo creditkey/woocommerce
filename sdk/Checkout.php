@@ -1,6 +1,8 @@
 <?php
     namespace CreditKey;
     use \CreditKey\Api;
+    use CreditKey\Exceptions\CheckoutIdentityConflictException;
+    use CreditKey\Exceptions\ConflictResponseException;
     use CreditKey\Exceptions\UnknownOutcomeException;
 
     final class Checkout
@@ -72,13 +74,31 @@
             $formData = array('id' => $ckOrderId);
             self::log('checkout.complete.request', array('payload' => $formData));
 
-            $result = \CreditKey\Api::post('/ecomm/complete_checkout', $formData);
+            try {
+                $result = \CreditKey\Api::post('/ecomm/complete_checkout', $formData);
+            } catch (ConflictResponseException $exception) {
+                $result = $exception->getResponse();
+                if (($result->success ?? null) === false && ($result->id ?? null) === $ckOrderId
+                    && in_array($result->result ?? null, ['checkout_pending', 'checkout_not_completed', 'pay_now_pending', 'pay_now_not_completed'], true)) {
+                    return false;
+                }
+                throw $exception;
+            }
             $acknowledgement = $result->success ?? null;
             $success = is_scalar($acknowledgement) && $acknowledgement !== ''
                 ? filter_var($acknowledgement, FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE)
                 : null;
             if ($success === null || (is_string($acknowledgement) && trim($acknowledgement) === '')) {
                 throw new UnknownOutcomeException('Credit Key returned an invalid checkout completion acknowledgement.');
+            }
+
+            if ($success && property_exists($result, 'id')) {
+                if (!is_string($result->id) || trim($result->id) === '') {
+                    throw new UnknownOutcomeException('Credit Key returned an invalid checkout completion identity.');
+                }
+                if ($result->id !== $ckOrderId) {
+                    throw new CheckoutIdentityConflictException('Credit Key acknowledged a different checkout identity.');
+                }
             }
 
             self::log('checkout.complete.response', array(

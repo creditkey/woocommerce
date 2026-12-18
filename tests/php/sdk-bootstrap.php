@@ -18,6 +18,8 @@ foreach ([
     'Exceptions/NotFoundException.php',
     'Exceptions/OperationErrorException.php',
     'Exceptions/UnknownOutcomeException.php',
+    'Exceptions/ConflictResponseException.php',
+    'Exceptions/CheckoutIdentityConflictException.php',
     'Models/Address.php',
     'Models/CartItem.php',
     'Models/Charges.php',

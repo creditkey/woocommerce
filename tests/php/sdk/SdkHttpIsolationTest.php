@@ -8,6 +8,7 @@ use CreditKey\Api;
 use CreditKey\Checkout;
 use CreditKey\Exceptions\ApiUnauthorizedException;
 use CreditKey\Exceptions\InvalidRequestException;
+use CreditKey\Exceptions\OperationErrorException;
 use CreditKey\Exceptions\UnknownOutcomeException;
 use CreditKey\Models\Address;
 use CreditKey\Models\CartItem;
@@ -68,6 +69,37 @@ final class SdkHttpIsolationTest extends TestCase
         self::assertSame('ck_complete', $calls[0]['body']['id']);
         self::assertSame('/ecomm/cancel_checkout', $calls[1]['path']);
         self::assertSame('ck_cancel', $calls[1]['body']['id']);
+    }
+
+    /** @dataProvider completionResponses */
+    public function test_completion_classifies_the_service_response(array $response, ?bool $expected): void
+    {
+        CreditKeyFake::script('/ecomm/complete_checkout', $response);
+        if ($expected === null) {
+            $this->expectException(OperationErrorException::class);
+        }
+        try {
+            self::assertSame($expected, Checkout::completeCheckout('ck_complete'));
+        } finally {
+            self::assertCount(1, CreditKeyFake::calls('/ecomm/complete_checkout'));
+        }
+    }
+
+    public static function completionResponses(): array
+    {
+        $responses = [
+            'matching acknowledgement' => [['body' => ['success' => true, 'id' => 'ck_complete']], true],
+            'contradictory acknowledgement' => [['body' => ['success' => true, 'id' => 'ck_different']], null],
+            'malformed acknowledgement id' => [['body' => ['success' => true, 'id' => []]], null],
+            'malformed conflict' => [['status' => 409, 'raw' => '{'], null],
+            'wrong session' => [['status' => 409, 'body' => ['success' => false, 'result' => 'checkout_pending', 'id' => 'ck_different']], null],
+            'wrong result' => [['status' => 409, 'body' => ['success' => false, 'result' => 'other', 'id' => 'ck_complete']], null],
+            'non-boolean negative' => [['status' => 409, 'body' => ['success' => 'false', 'result' => 'checkout_pending', 'id' => 'ck_complete']], null],
+        ];
+        foreach (['checkout_pending', 'checkout_not_completed', 'pay_now_pending', 'pay_now_not_completed'] as $result) {
+            $responses[$result] = [['status' => 409, 'body' => ['success' => false, 'result' => $result, 'id' => 'ck_complete']], false];
+        }
+        return $responses;
     }
 
     public function test_refund_sends_the_exact_order_id_and_amount(): void

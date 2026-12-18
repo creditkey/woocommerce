@@ -105,6 +105,8 @@
                 throw new \CreditKey\Exceptions\NotFoundException($errorMessage);
             else if ($status == 400)
                 throw new \CreditKey\Exceptions\InvalidRequestException($errorMessage);
+            else if ($status == 409)
+                throw new \CreditKey\Exceptions\ConflictResponseException($errorMessage, json_decode($response));
             else if ($status != 200)
                 throw new \CreditKey\Exceptions\OperationErrorException($errorMessage);
 

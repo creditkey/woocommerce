@@ -73,6 +73,8 @@ class Main
             require_once 'sdk/Exceptions/NotFoundException.php';
             require_once 'sdk/Exceptions/OperationErrorException.php';
             require_once 'sdk/Exceptions/UnknownOutcomeException.php';
+            require_once 'sdk/Exceptions/ConflictResponseException.php';
+            require_once 'sdk/Exceptions/CheckoutIdentityConflictException.php';
 
             /* Business Logic */
             require_once 'sdk/Api.php';
