@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
+import type { APIRequestContext } from '@playwright/test';
 
-test('live Store API checkout journals a redirect and completes its browser return', async ({ request, page }) => {
+async function prepareCheckout(request: APIRequestContext) {
   const headers = { 'X-CK-Test-Token': process.env.CK_TEST_RUN_TOKEN! };
   const reset = await request.post('/wp-json/ck-test/v1/fake/reset', { headers });
   expect(reset.ok()).toBe(true);
@@ -15,11 +16,17 @@ test('live Store API checkout journals a redirect and completes its browser retu
   expect(add.status()).toBe(201);
   const address = { first_name: 'Test', last_name: 'Customer', address_1: '100 Main St', city: 'San Francisco',
     state: 'CA', postcode: '94105', country: 'US', phone: '4155550100' };
-  const check = await request.post('/wp-json/wc/store/v1/checkout', {
+  const submit = () => request.post('/wp-json/wc/store/v1/checkout', {
     headers: { Nonce: add.headers().nonce },
     data: { billing_address: { ...address, email: 'guest@example.invalid' }, shipping_address: address,
       payment_method: 'credit_key', expected_total: '10000' },
   });
+  return { headers, submit };
+}
+
+test('live Store API checkout journals a redirect and completes its browser return', async ({ request, page }) => {
+  const { headers, submit } = await prepareCheckout(request);
+  const check = await submit();
   expect(check.status(), await check.text()).toBe(200);
   const order = await check.json();
   expect(order.payment_result.redirect_url).toBe('https://staging.creditkey.com/app/fake-checkout/1');
@@ -40,4 +47,26 @@ test('live Store API checkout journals a redirect and completes its browser retu
   const completions = (await completed.json()).filter((entry: { path: string }) => entry.path === '/ecomm/complete_checkout');
   expect(completions).toHaveLength(1);
   expect(completions[0].body.id).toBe('ck_browser_order');
+});
+
+test('concurrent Store API retries start only one Credit Key checkout', async ({ request }) => {
+  const { headers, submit } = await prepareCheckout(request);
+  const script = (response: object) => request.post('/wp-json/ck-test/v1/fake/script', {
+    headers, data: { path: '/ecomm/begin_checkout', response },
+  });
+  expect((await script({ raw: '{}' })).ok()).toBe(true);
+  expect((await submit()).status()).toBe(400);
+  const firstJournal = await request.get('/wp-json/ck-test/v1/fake/journal', { headers });
+  const first = (await firstJournal.json()).find((entry: { path: string }) => entry.path === '/ecomm/begin_checkout');
+  expect(first.body.remote_id).toBeTruthy();
+  expect((await request.post('/wp-json/ck-test/v1/fake/reset', { headers })).ok()).toBe(true);
+  const holdPastOrderLockTimeoutMs = 12_000;
+  expect((await script({ delay_ms: holdPastOrderLockTimeoutMs, body: { checkout_url: 'https://staging.creditkey.com/app/fake-checkout/1' } })).ok()).toBe(true);
+
+  const retries = await Promise.all([submit(), submit()]);
+  expect(retries.map(response => response.status()).sort()).toEqual([200, 409]);
+  const journal = await request.get('/wp-json/ck-test/v1/fake/journal', { headers });
+  const calls = (await journal.json()).filter((entry: { path: string }) => entry.path === '/ecomm/begin_checkout');
+  expect(calls).toHaveLength(1);
+  expect(calls[0].body.remote_id).toBe(first.body.remote_id);
 });
