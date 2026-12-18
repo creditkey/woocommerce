@@ -487,6 +487,15 @@ class WC_Credit_Key extends WC_Payment_Gateway
 
     public function process_payment($order_id)
     {
+        $order = wc_get_order($order_id);
+        if ($order && (string) $order->get_meta('ck_remote_completion_id', true) !== '') {
+            throw new Exception(__('Credit Key has already completed this payment. Please return from the original checkout or contact support to finish the order instead of trying again.', 'credit-key-payment-gateway'));
+        }
+        if ($order && (string) $order->get_meta('ck_order_id', true) !== ''
+            && (string) $order->get_meta('ck_checkout_session_id', true) === '') {
+            throw new Exception(__('This order has a previous Credit Key payment attempt. Contact Credit Key support to verify its outcome before trying again.', 'credit-key-payment-gateway'));
+        }
+
         $order_data       = $this->get_order_data($order_id);
         $order_items      = $order_data['order_items'];
         $billing_address  = $order_data['billing_address'];
@@ -496,7 +505,6 @@ class WC_Credit_Key extends WC_Payment_Gateway
 
         $remoteId = $this->get_credit_key_merchant_order_id($order_id);
 
-        $order = wc_get_order($order_id);
         $returnUrl = home_url() . '/wc-api/credit_key?order_id=' . urlencode($order_id) . '&id=%CKKEY%';
 
         $cancelUrl = (function_exists('is_checkout_pay_page') && is_checkout_pay_page())
@@ -1164,7 +1172,8 @@ class WC_Credit_Key extends WC_Payment_Gateway
                 if ($saved_id !== $session_id) {
                     return false;
                 }
-                $saved_match = true;
+                $saved_match = $saved_match || $key !== 'ck_order_id'
+                    || $order->is_paid() || $order->get_meta('ck_checkout_completed', true);
             }
         }
 

@@ -277,6 +277,58 @@ final class WebhookTest extends CkTestCase
         $this->assertRejectedCallback($cancelled, 'ck_unverified');
     }
 
+    public function test_legacy_id_alone_does_not_verify_an_upgrade_callback(): void
+    {
+        $order = $this->createCreditKeyOrder();
+        $order->update_meta_data('ck_order_id', 'ck_legacy_attempt');
+        $order->save_meta_data();
+        CreditKeyFake::script('/ecomm/find_order', ['status' => 404]);
+
+        $this->assertRejectedCallback($order, 'ck_legacy_attempt');
+    }
+
+    public function test_pending_upgrade_order_retries_only_after_reconciled_legacy_id_is_removed(): void
+    {
+        $order = $this->createCreditKeyOrder();
+        $order->update_meta_data('ck_order_id', 'ck_legacy_attempt');
+        $order->save_meta_data();
+        $this->assertPaymentStartRefused($order, 'Contact Credit Key support');
+
+        $reconciled = wc_get_order($order->get_id());
+        self::assertSame('ck_legacy_attempt', $reconciled->get_meta('ck_order_id'));
+        self::assertEmpty($reconciled->get_meta('ck_checkout_session_id'));
+        self::assertFalse($reconciled->is_paid());
+
+        $reconciled->delete_meta_data('ck_order_id');
+        $reconciled->save_meta_data();
+        self::assertEmpty(wc_get_order($order->get_id())->get_meta('ck_order_id'));
+        self::assertSame('success', $this->gateway()->process_payment($order->get_id())['result']);
+
+        $bound = wc_get_order($order->get_id());
+        self::assertSame('ck_123', $bound->get_meta('ck_checkout_session_id'));
+        self::assertEmpty($bound->get_meta('ck_order_id'));
+        CreditKeyFake::script('/ecomm/find_order', ['status' => 404, 'times' => 2]);
+        $this->assertRejectedCallback($order, 'ck_legacy_attempt');
+        $this->followReturn();
+        self::assertTrue(wc_get_order($order->get_id())->is_paid());
+        self::assertCount(1, CreditKeyFake::calls('/ecomm/begin_checkout'));
+        self::assertCount(1, CreditKeyFake::calls('/ecomm/complete_checkout'));
+    }
+
+    private function assertPaymentStartRefused(WC_Order $order, string $message): void
+    {
+        $before = CreditKeyFake::journal();
+        $error = null;
+        try {
+            $this->gateway()->process_payment($order->get_id());
+        } catch (\Exception $exception) {
+            $error = $exception->getMessage();
+        }
+        self::assertNotNull($error, 'Expected checkout start to be refused.');
+        self::assertStringContainsString($message, $error);
+        self::assertSame($before, CreditKeyFake::journal());
+    }
+
     private function assertRejectedCallback(WC_Order $order, string $session): void
     {
         $before = wc_get_order($order->get_id());
@@ -322,8 +374,22 @@ final class WebhookTest extends CkTestCase
 
         self::assertFalse(wc_get_order($order->get_id())->is_paid());
         self::assertSame('ck_123', wc_get_order($order->get_id())->get_meta('ck_remote_completion_id'));
-        $this->followReturn();
+        $originalReturn = CreditKeyFake::calls('/ecomm/begin_checkout')[0]['body']['return_url'];
+        $this->assertPaymentStartRefused($order, 'return from the original checkout');
+        $reloaded = wc_get_order($order->get_id());
+        foreach (['ck_checkout_session_id', 'ck_remote_completion_id', 'ck_order_id'] as $key) {
+            self::assertSame('ck_123', $reloaded->get_meta($key), $key);
+        }
+        $paidTransitions = 0;
+        add_action('woocommerce_payment_complete', static function () use (&$paidTransitions): void {
+            ++$paidTransitions;
+        });
+        $result = WebhookRunner::followReturnUrl($originalReturn, 'ck_123');
+        self::assertSame($result, WebhookRunner::followReturnUrl($originalReturn, 'ck_123'));
+        self::assertSame($order->get_checkout_order_received_url(), $result['location']);
 
+        self::assertSame(1, $paidTransitions);
+        self::assertCount(1, CreditKeyFake::calls('/ecomm/begin_checkout'));
         self::assertCount(1, CreditKeyFake::calls('/ecomm/complete_checkout'));
         self::assertTrue(wc_get_order($order->get_id())->is_paid());
     }

@@ -66,7 +66,11 @@ MANUAL INSTALLATION:
 
 = What if a checkout started before the upgrade does not complete on return? =
 
-Do not retry until Credit Key support verifies the specific payment attempt. Give support the WooCommerce order number, amount and approximate time. A missing lookup does not mean the customer was not charged. If support confirms payment, reconcile the existing order without starting another checkout. Retry only if support confirms the attempt did not result in payment. If the outcome is unknown, leave the order unchanged.
+A recorded Credit Key completion cannot start a new checkout. Use the original return to finish the WooCommerce payment, or contact Credit Key support to reconcile the existing order without charging again.
+
+For an unpaid order carried over from 2.3.2, give Credit Key support the WooCommerce order number, saved Credit Key ID, amount and approximate time. The old plugin saved `ck_order_id` before attempting completion, so neither that ID nor a lookup miss proves the payment outcome. If support confirms payment, reconcile the existing order without starting another checkout. If the outcome is unknown, leave the order unchanged.
+
+Only if support confirms that the specific old attempt was not paid and can no longer complete, have an authorized site administrator record that confirmation in a private order note. On that exact unpaid order, verify the saved `ck_order_id` is the reconciled attempt and that `ck_checkout_session_id`, `ck_remote_completion_id` and `ck_checkout_completed` are absent. Then remove only the stale `ck_order_id` through WooCommerce's order API (`delete_meta_data('ck_order_id')`, `save_meta_data()`) and reload the order to confirm its removal. Use WooCommerce's normal payment link to retry on that order; do not reuse the old hosted link or clear any completion marker. These steps apply to HPOS and legacy order storage.
 
 = What should I do if a Credit Key refund is on hold? =
 
