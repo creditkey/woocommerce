@@ -47,7 +47,7 @@
             );
 
             $result = \CreditKey\Api::post('/ecomm/begin_checkout', $formData);
-            return $result->checkout_url;
+            return isset($result->checkout_url) ? $result->checkout_url : null;
         }
 
         public static function completeCheckout($ckOrderId)

@@ -477,6 +477,10 @@ class WC_Credit_Key extends WC_Payment_Gateway
             'redirect'
         );
 
+        if (!is_string($customerCheckoutUrl) || trim($customerCheckoutUrl) === '') {
+            throw new Exception(__('Credit Key could not start checkout. Please try again.', 'credit_key'));
+        }
+
         $this->log_debug([
             'action'            => 'credit_key_begin_checkout_after',
             'order_id'          => $order_id,
