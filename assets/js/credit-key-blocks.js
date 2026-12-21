@@ -67,8 +67,8 @@
         wp.data.select( window.wc.wcBlocksData.CART_STORE_KEY ).getCartTotals()
     );
 
-    const canMakePayment = ( { cartTotals } ) => {
-        if ( ! isAboveMinimum( cartTotals ) || ! isLiveCartAboveMinimum() ) {
+    const canMakePayment = () => {
+        if ( ! isLiveCartAboveMinimum() ) {
             return false;
         }
         if ( typeof settings.isEligible === 'boolean' ) {
