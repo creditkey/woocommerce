@@ -66,7 +66,7 @@ MANUAL INSTALLATION:
 
 = 2.3.3 =
 * Performance: Credit Key eligibility is now checked at most once per page request, is skipped when the order total is at or below the configured minimum, and gives up after 2 seconds (1 second to connect). A slow Credit Key response can no longer delay checkout for other payment methods; when the check times out or fails, only Credit Key is hidden for that page load.
-* Checkout block: Credit Key now appears when the cart total rises above the configured minimum without a page reload, and disappears when it falls back.
+* Checkout block: Credit Key can appear when the cart total rises above the configured minimum without a page reload and is hidden at or below the minimum. The browser waits up to 2.5 seconds for the eligibility response, allowing for checkout and network overhead; on expiry only Credit Key stays hidden.
 
 = 2.3.2 =
 * Fix: the order confirm call now sends the same filtered order number (woocommerce_credit_key_order_number) as checkout and order update, so stores with custom or sequential order numbers no longer get a mismatch.

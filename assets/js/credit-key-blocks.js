@@ -25,28 +25,53 @@
         return wp.element.createElement( 'div', { className: 'ck-content' }, settings.description || '' );
     };
 
+    const eligibilityDeadlineMs = 2500;
     let eligibilityRequest;
+    let aboveMinimum = false;
+
+    const requestEligibility = async () => {
+        const controller = new AbortController();
+        let timer;
+        const deadline = new Promise( resolve => {
+            timer = setTimeout( () => {
+                resolve( false );
+                controller.abort();
+            }, eligibilityDeadlineMs );
+        } );
+
+        try {
+            const request = fetch( settings.eligibilityUrl, {
+                method: 'POST',
+                credentials: 'same-origin',
+                signal: controller.signal,
+            } )
+                .then( response => response.ok ? response.json() : {} )
+                .then( data => data.isEligible );
+            const eligible = await Promise.race( [ request, deadline ] );
+            if ( eligible === null ) {
+                eligibilityRequest = undefined;
+            }
+            return eligible === true;
+        } catch {
+            return false;
+        } finally {
+            clearTimeout( timer );
+        }
+    };
 
     const canMakePayment = ( { cartTotals } ) => {
         const total = parseInt( cartTotals.total_price, 10 ) / 10 ** ( cartTotals.currency_minor_unit ?? 2 );
-        if ( ! ( total > ( settings.minCheckout || 0 ) ) ) {
+        aboveMinimum = total > ( settings.minCheckout || 0 );
+        if ( ! aboveMinimum ) {
             return false;
         }
         if ( typeof settings.isEligible === 'boolean' ) {
             return settings.isEligible;
         }
         if ( ! eligibilityRequest ) {
-            eligibilityRequest = fetch( settings.eligibilityUrl, { method: 'POST', credentials: 'same-origin' } )
-                .then( response => response.ok ? response.json() : {} )
-                .then( data => {
-                    if ( data.isEligible === null ) {
-                        eligibilityRequest = undefined;
-                    }
-                    return data.isEligible === true;
-                } )
-                .catch( () => false );
+            eligibilityRequest = requestEligibility();
         }
-        return eligibilityRequest;
+        return eligibilityRequest.then( eligible => eligible && aboveMinimum );
     };
 
     registerPaymentMethod( {
@@ -62,4 +87,3 @@
         },
     } );
 } )();
-
