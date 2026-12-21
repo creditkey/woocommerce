@@ -15,6 +15,8 @@ namespace CreditKey;
 
 class Main
 {
+    const VERSION = '2.3.2';
+
     private static $instance;
     public static $plugin_url;
     public static $gateway_id;
@@ -32,6 +34,7 @@ class Main
         add_filter('plugin_action_links_' . plugin_basename(__FILE__), [$this, 'settingsLink']);
         add_action('before_woocommerce_init', [$this, 'declareHposCompatibility']);
         add_action('woocommerce_blocks_payment_method_type_registration', [$this, 'registerBlocksIntegration']);
+        add_action('wc_ajax_credit_key_eligibility', [$this, 'ajaxEligibility']);
     }
     public function error_notice()
     {
@@ -120,6 +123,14 @@ class Main
         if ( class_exists( '\\WC_Credit_Key_Blocks_Support' ) ) {
             $payment_method_registry->register( new \WC_Credit_Key_Blocks_Support() );
         }
+    }
+
+    public function ajaxEligibility()
+    {
+        $this->loadGatewayClasses();
+        $gateway = WC()->payment_gateways()->payment_gateways()[self::$gateway_id] ?? null;
+        nocache_headers();
+        wp_send_json(['isEligible' => $gateway ? $gateway->cart_eligibility() : false]);
     }
 
     public static function getInstance()
