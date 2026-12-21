@@ -1,0 +1,79 @@
+services:
+  db:
+    image: mariadb:11.4
+    environment:
+      MARIADB_DATABASE: ck_harness
+      MARIADB_USER: ck_harness
+      MARIADB_PASSWORD: ck_harness_db
+      MARIADB_RANDOM_ROOT_PASSWORD: 'yes'
+    healthcheck:
+      test: [CMD, healthcheck.sh, --connect, --innodb_initialized]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+    volumes:
+      - db:/var/lib/mysql
+    networks: [harness]
+  wp:
+    build:
+      context: .
+      dockerfile: tests/docker/wp/Dockerfile
+      args:
+        PHP_SERIES: ${PHP_VERSION:?use tests/bin/run.sh}
+        WP_RELEASE: ${WP_VERSION:?use tests/bin/run.sh}
+        WC_RELEASE: ${WC_VERSION:?use tests/bin/run.sh}
+        CK_PLUGIN_SOURCE: ${CK_PLUGIN_SOURCE:?use tests/bin/run.sh}
+        CK_ZIP_SHA256: ${CK_ZIP_SHA256:-}
+    command: [bash, -c, 'if [[ ${CK_BROWSER_SERVER:-0} == 1 ]]; then bash /workspace/tests/bin/provision.sh || exit $?; fi; exec apache2-foreground']
+    environment:
+      WP_VERSION: ${WP_VERSION}
+      WC_VERSION: ${WC_VERSION}
+      PHP_VERSION: ${PHP_VERSION}
+      CK_ORDER_STORAGE: ${CK_ORDER_STORAGE:?use tests/bin/run.sh}
+      WP_TESTS_SKIP_INSTALL: '1'
+      CK_HARNESS: '1'
+      CK_BROWSER_SERVER: ${CK_BROWSER_SERVER:-0}
+      CK_BROWSER_STORE: /var/lib/ck-harness/browser-fake.json
+      CK_TEST_RUN_TOKEN: ${CK_TEST_RUN_TOKEN:-}
+    volumes:
+      - .:/workspace:ro
+      - ${CK_RUN_DIR:?use tests/bin/run.sh}:/results
+    depends_on:
+      db:
+        condition: service_healthy
+    extra_hosts:
+      - staging.creditkey.com:127.0.0.1
+      - www.creditkey.com:127.0.0.1
+    dns: [127.0.0.1]
+    networks: [harness]
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          php -r '$$response = @file_get_contents("http://localhost/wp-login.php"); exit($$response === false ? 1 : 0);'
+      interval: 2s
+      timeout: 5s
+      retries: 45
+  playwright:
+    build:
+      context: .
+      dockerfile: tests/docker/playwright/Dockerfile
+    environment:
+      CK_BROWSER_BASE_URL: http://wp
+      CK_TEST_RUN_TOKEN: ${CK_TEST_RUN_TOKEN:-}
+      CK_PLAYWRIGHT_JUNIT: /results/playwright.xml
+      NODE_PATH: /opt/ck-browser/node_modules
+    volumes:
+      - .:/workspace:ro
+      - ${CK_RUN_DIR:?use tests/bin/run.sh}:/results
+    depends_on:
+      wp:
+        condition: service_healthy
+    networks: [harness]
+
+networks:
+  harness:
+    internal: true
+
+volumes:
+  db:

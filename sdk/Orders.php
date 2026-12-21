@@ -1,6 +1,7 @@
 <?php
     namespace CreditKey;
     use CreditKey\CartContents;
+    use CreditKey\Exceptions\UnknownOutcomeException;
     use CreditKey\Models\Order;
 
     final class Orders
@@ -64,7 +65,39 @@
                 'id' => $ckOrderId,
                 'amount' => $refundAmount
             ));
-            return Order::fromServiceData($result);
+            if (!self::isRefundAcknowledgement($result, $ckOrderId)) {
+                throw new UnknownOutcomeException('Credit Key returned an invalid refund acknowledgement.');
+            }
+
+            return Order::fromServiceData((object) ((array) $result + array(
+                'capture_status' => null,
+                'merchant_order_id' => null,
+                'merchant_status' => null,
+                'shipping_address' => null
+            )));
+        }
+
+        private static function isRefundAcknowledgement($result, $ckOrderId): bool
+        {
+            if (!is_object($result) || ($result->id ?? null) !== $ckOrderId
+                || !is_string($result->status ?? null) || $result->status === ''
+                || !is_numeric($result->amount ?? null) || !is_numeric($result->refunded_amount ?? null)
+                || !is_array($result->items ?? null)) {
+                return false;
+            }
+            foreach ($result->items as $item) {
+                if (!self::hasOrderFields($item, ['merchant_product_id', 'name', 'price', 'sku', 'quantity', 'size', 'color'])) {
+                    return false;
+                }
+            }
+            return !isset($result->shipping_address) || self::hasOrderFields($result->shipping_address, [
+                'first_name', 'last_name', 'company_name', 'email', 'address1', 'address2', 'city', 'state', 'zip', 'phone_number',
+            ]);
+        }
+
+        private static function hasOrderFields($data, array $fields): bool
+        {
+            return is_object($data) && !array_diff($fields, array_keys(get_object_vars($data)));
         }
     }
 ?>

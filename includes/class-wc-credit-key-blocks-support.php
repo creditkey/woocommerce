@@ -30,7 +30,7 @@ if ( class_exists( 'Automattic\\WooCommerce\\Blocks\\Payments\\Integrations\\Abs
                 'wc-credit-key-blocks',
                 Main::$plugin_url . 'assets/js/credit-key-blocks.js',
                 [ 'wc-settings', 'wc-blocks-registry', 'wp-element', 'wp-i18n' ],
-                defined('WP_DEBUG') && WP_DEBUG ? time() : '1.0.0',
+                Main::VERSION,
                 true
             );
 
@@ -44,12 +44,12 @@ if ( class_exists( 'Automattic\\WooCommerce\\Blocks\\Payments\\Integrations\\Abs
 
             return [
                 'title'       => '',
-                'ariaLabel'   => __( 'Credit Key', 'credit_key' ),
+                'ariaLabel'   => __( 'Credit Key', 'credit-key-payment-gateway' ),
                 'description' => $description,
                 'isEligible'  => $is_eligible,
                 'minCheckout' => isset( $this->settings['min_checkout'] ) ? (float) $this->settings['min_checkout'] : 0,
                 'icon'        => Main::$plugin_url . 'assets/images/credit-key-payment-method-new-logo.svg',
-                'buttonLabel' => __( 'Continue with Credit Key', 'credit_key' ),
+                'buttonLabel' => __( 'Continue with Credit Key', 'credit-key-payment-gateway' ),
             ];
         }
 

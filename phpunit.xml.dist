@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<phpunit bootstrap="tests/php/sdk-bootstrap.php"
+         cacheResult="false"
+         failOnRisky="true"
+         failOnWarning="true"
+         colors="true">
+    <testsuites>
+        <testsuite name="Credit Key SDK baseline">
+            <directory>tests/php/sdk</directory>
+        </testsuite>
+    </testsuites>
+</phpunit>

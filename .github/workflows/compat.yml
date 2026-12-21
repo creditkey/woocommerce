@@ -1,0 +1,19 @@
+name: WooCommerce compatibility
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  gating:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: python3 tests/bin/test_harness.py
+      - run: timeout --kill-after=30s 30m tests/bin/matrix.sh gating
