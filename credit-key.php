@@ -77,6 +77,7 @@ class Main
             require_once 'sdk/CartContents.php';
             require_once 'sdk/Checkout.php';
             require_once 'sdk/Orders.php';
+            require_once 'includes/class-wc-credit-key-eligibility.php';
             require_once 'includes/class-wc-credit-key-gateway.php';
             require_once 'includes/class-wc-credit-key-js-gateway.php';
             // Blocks integration is registered in constructor via registerBlocksIntegration().
