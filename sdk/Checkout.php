@@ -4,13 +4,16 @@
 
     final class Checkout
     {
-        public static function isDisplayedInCheckout($cartContents, $customerId)
+        public static function isDisplayedInCheckout($cartContents, $customerId, $options = array())
         {
             $result = \CreditKey\Api::post('/ecomm/is_displayed_in_checkout',
                 array(
                     'cart_items' => \CreditKey\CartContents::buildFormCartItems($cartContents),
                     'remote_customer_id' => $customerId
-                ));
+                ), $options);
+            if (!is_object($result) || !is_bool($result->is_displayed_in_checkout ?? null)) {
+                throw new \CreditKey\Exceptions\OperationErrorException('Invalid checkout eligibility response');
+            }
             return $result->is_displayed_in_checkout;
         }
 

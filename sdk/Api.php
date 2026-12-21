@@ -45,7 +45,7 @@
             return $result;
         }
 
-        public static function post($url, $args)
+        public static function post($url, $args, $options = array())
         {
             if (!self::$isConfigured)
             {
@@ -66,8 +66,16 @@
                 'Content-Type: application/json',
                 'Content-Length: ' . strlen($json)
             ));
-            curl_setopt($curl, CURLOPT_CONNECTTIMEOUT, 10);
-            curl_setopt($curl, CURLOPT_TIMEOUT, 30);
+            if (isset($options['connect_timeout_ms'])) {
+                curl_setopt($curl, CURLOPT_CONNECTTIMEOUT_MS, $options['connect_timeout_ms']);
+            } else {
+                curl_setopt($curl, CURLOPT_CONNECTTIMEOUT, 10);
+            }
+            if (isset($options['timeout_ms'])) {
+                curl_setopt($curl, CURLOPT_TIMEOUT_MS, $options['timeout_ms']);
+            } else {
+                curl_setopt($curl, CURLOPT_TIMEOUT, 30);
+            }
             $result = self::executeAndDecode($curl);
             return $result;
         }
@@ -87,6 +95,11 @@
         private static function executeAndDecode($curl)
         {
             $response = curl_exec($curl);
+            if ($response === false) {
+                throw new \CreditKey\Exceptions\OperationErrorException(
+                    'HTTP 0: cURL error ' . curl_errno($curl) . ': ' . curl_error($curl)
+                );
+            }
             $status = curl_getinfo($curl, CURLINFO_RESPONSE_CODE);
             // Keep the API's own error message so logs say more than the status code
             $detail = is_string($response) && trim($response) !== '' ? ': ' . substr(trim($response), 0, 500) : '';
