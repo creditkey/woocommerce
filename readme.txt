@@ -2,7 +2,7 @@
 Contributors: egoodman, antondrob2
 Tags: eCommerce, Payment gateway, Finance & payments, WooCommerce, Payments
 Tested up to: 7.1
-Stable tag: 2.3.2
+Stable tag: 2.3.3
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -63,6 +63,10 @@ MANUAL INSTALLATION:
 7) Configure your Credit Key Payment Gateway settings.
 
 == Changelog ==
+
+= 2.3.3 =
+* Performance: Credit Key eligibility is now checked at most once per page request, is skipped when the order total is at or below the configured minimum, and gives up after 2 seconds (1 second to connect). A slow Credit Key response can no longer delay checkout for other payment methods; when the check times out or fails, only Credit Key is hidden for that page load.
+* Checkout block: Credit Key now appears when the cart total rises above the configured minimum without a page reload, and disappears when it falls back.
 
 = 2.3.2 =
 * Fix: the order confirm call now sends the same filtered order number (woocommerce_credit_key_order_number) as checkout and order update, so stores with custom or sequential order numbers no longer get a mismatch.
