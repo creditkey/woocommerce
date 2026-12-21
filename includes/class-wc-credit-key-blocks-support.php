@@ -26,7 +26,7 @@ if ( class_exists( 'Automattic\\WooCommerce\\Blocks\\Payments\\Integrations\\Abs
             wp_register_script(
                 'wc-credit-key-blocks',
                 Main::$plugin_url . 'assets/js/credit-key-blocks.js',
-                [ 'wc-settings', 'wc-blocks-registry', 'wp-element', 'wp-i18n' ],
+                [ 'wc-settings', 'wc-blocks-registry', 'wc-blocks-data-store', 'wp-data', 'wp-element', 'wp-i18n' ],
                 defined('WP_DEBUG') && WP_DEBUG ? time() : Main::VERSION,
                 true
             );
@@ -56,4 +56,3 @@ if ( class_exists( 'Automattic\\WooCommerce\\Blocks\\Payments\\Integrations\\Abs
         }
     }
 }
-

@@ -27,7 +27,6 @@
 
     const eligibilityDeadlineMs = 2500;
     let eligibilityRequest;
-    let aboveMinimum = false;
 
     const requestEligibility = async () => {
         const controller = new AbortController();
@@ -59,10 +58,17 @@
         }
     };
 
-    const canMakePayment = ( { cartTotals } ) => {
+    const isAboveMinimum = ( cartTotals ) => {
         const total = parseInt( cartTotals.total_price, 10 ) / 10 ** ( cartTotals.currency_minor_unit ?? 2 );
-        aboveMinimum = total > ( settings.minCheckout || 0 );
-        if ( ! aboveMinimum ) {
+        return total > ( settings.minCheckout || 0 );
+    };
+
+    const isLiveCartAboveMinimum = () => isAboveMinimum(
+        wp.data.select( window.wc.wcBlocksData.cartStore ).getCartTotals()
+    );
+
+    const canMakePayment = ( { cartTotals } ) => {
+        if ( ! isAboveMinimum( cartTotals ) || ! isLiveCartAboveMinimum() ) {
             return false;
         }
         if ( typeof settings.isEligible === 'boolean' ) {
@@ -71,7 +77,7 @@
         if ( ! eligibilityRequest ) {
             eligibilityRequest = requestEligibility();
         }
-        return eligibilityRequest.then( eligible => eligible && aboveMinimum );
+        return eligibilityRequest.then( eligible => eligible && isLiveCartAboveMinimum() );
     };
 
     registerPaymentMethod( {
