@@ -64,7 +64,7 @@
     };
 
     const isLiveCartAboveMinimum = () => isAboveMinimum(
-        wp.data.select( window.wc.wcBlocksData.cartStore ).getCartTotals()
+        wp.data.select( window.wc.wcBlocksData.CART_STORE_KEY ).getCartTotals()
     );
 
     const canMakePayment = ( { cartTotals } ) => {
