@@ -73,6 +73,25 @@ class HarnessTests(unittest.TestCase):
                     with self.assertRaises(ValueError):
                         php_floor.load_floors(file)
 
+    def test_probe_requires_the_apache_handler_at_or_above_the_floor(self):
+        floors = {'8.3': '8.3.38'}
+        for sapi, php, expected in [('apache2handler', '8.3.38', True), ('cli', '8.3.38', False),
+                                    ('apache2handler', '8.3.37', False)]:
+            with self.subTest(sapi=sapi, php=php):
+                checked = php_floor.check_probe({'sapi': sapi, 'php': php}, floors)
+                self.assertIs(expected, checked['ok'])
+                self.assertEqual('8.3.38', checked['php_security_floor'])
+
+    def test_probe_command_exit_code_reports_the_check(self):
+        series, floor = next(iter(php_floor.load_floors().items()))
+        for sapi, code in [('apache2handler', 0), ('cli', 1)]:
+            with self.subTest(sapi=sapi):
+                run = subprocess.run([sys.executable, str(ROOT / 'tests/bin/php_floor.py')],
+                                     input=json.dumps({'sapi': sapi, 'php': floor}),
+                                     stdout=subprocess.PIPE, universal_newlines=True)
+                self.assertEqual(code, run.returncode)
+                self.assertIs(code == 0, json.loads(run.stdout)['ok'])
+
     def test_php_translation_calls_use_the_declared_domain(self):
         domain = re.search(r'^ \* Text Domain: (.+)$', (ROOT / 'credit-key.php').read_text(), re.M)[1]
         for path in [ROOT / 'credit-key.php', *(ROOT / 'includes').glob('*.php')]:

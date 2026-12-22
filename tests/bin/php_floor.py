@@ -1,5 +1,6 @@
 import json
 import re
+import sys
 from pathlib import Path
 
 
@@ -35,3 +36,15 @@ def evaluate(version, floors):
                 installed_patch == minimum_patch and not PRERELEASE.match(suffix)
             )
     return {"php_security_floor": floor, "php_meets_security_floor": meets}
+
+
+def check_probe(record, floors):
+    checked = dict(record, **evaluate(record.get("php"), floors))
+    checked["ok"] = checked["php_meets_security_floor"] is True and record.get("sapi") == "apache2handler"
+    return checked
+
+
+if __name__ == "__main__":
+    checked = check_probe(json.load(sys.stdin), load_floors())
+    print(json.dumps(checked))
+    sys.exit(0 if checked["ok"] else 1)
