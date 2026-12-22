@@ -28,9 +28,15 @@ tests/bin/run.sh p2 --suite php --filter HarnessSafetyTest
 ```
 
 `tests/matrix.json` defines the exact versions and storage modes: `p1`–`p4`
-cover the target pair, `o1` is the older pair, `a1`/`a2` select the
-SHA-256-pinned WordPress.org artifact and the `smoke` group, and `x1`/`x2`
-are conditional. The single-cell runner defaults to PHP; `--suite all`
+cover the target pair, `o1` is the older pair, and `a1`–`a4` select the
+SHA-256-pinned WordPress.org 2.3.2 artifact and the `smoke` group. `x1` and
+`x3` test WooCommerce 11.4.1 on HPOS and legacy storage; `x2` is not run.
+`u1` and `u2` seed test orders on 11.3.2, exercise a payment return after
+swapping in 11.4.1 files but before updating the database, and then run the
+`upgrade` group exclusively. Its separate bootstrap preserves legacy orders
+because the standard WordPress test bootstrap deletes all posts. The result
+includes `upgraded_from` versions.
+The single-cell runner defaults to PHP; `--suite all`
 requires every suite listed for that cell. Missing suites fail rather than
 reporting a pass, as do reports with only skipped tests. Run the runner checks
 locally with `python3 tests/bin/test_harness.py`. Run a

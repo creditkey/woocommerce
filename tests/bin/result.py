@@ -94,6 +94,10 @@ if browser == "true":
 report = dict(installed, cell=cell, plugin_source=source, plugin_identity=identity, suites=suites,
               started_at=started, finished_at=datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
               phase=phase, exit_code=status)
+before_path = directory / "installed-before.json"
+if before_path.exists():
+    before = json.loads(before_path.read_text())
+    report["upgraded_from"] = {key: before[key] for key in ("woocommerce", "woocommerce_db_version")}
 if not_run:
     report["reason"] = not_run
 (directory / "result.json").write_text(json.dumps(report, indent=2) + "\n")

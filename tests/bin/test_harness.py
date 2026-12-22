@@ -54,6 +54,38 @@ class HarnessTests(unittest.TestCase):
             (directory / 'provision').unlink()
             self.assertEqual(0, subprocess.run(['bash', '-c', command], env=dict(env, CK_BROWSER_SERVER='0')).returncode)
 
+    def upgrade_result(self, before=None):
+        with tempfile.TemporaryDirectory() as path:
+            directory = Path(path)
+            installed = {'woocommerce': '11.4.1', 'woocommerce_db_version': '11.4.1'}
+            (directory / 'installed.json').write_text(json.dumps(installed))
+            if before is not None:
+                (directory / 'installed-before.json').write_text(json.dumps(before))
+            (directory / 'php.xml').write_text('<testsuite><testcase name="pass"/></testsuite>')
+            subprocess.run([
+                sys.executable, str(ROOT / 'tests/bin/result.py'), path,
+                'cell', 'worktree', 'sha', 'start', 'complete', '0', 'true', 'false', '',
+            ], check=True)
+            return json.loads((directory / 'result.json').read_text())
+
+    def test_upgrade_report_records_the_previous_versions(self):
+        before = {'woocommerce': '11.3.2', 'woocommerce_db_version': '11.3.2'}
+        result = self.upgrade_result(dict(before, php='8.4.29'))
+        self.assertEqual(before, result.get('upgraded_from'))
+        self.assertEqual('11.4.1', result['woocommerce_db_version'])
+
+    def test_ordinary_report_has_no_upgrade_field(self):
+        self.assertNotIn('upgraded_from', self.upgrade_result())
+
+    def test_upgrade_cells_declare_a_target_and_the_upgrade_group(self):
+        cells = json.loads((ROOT / 'tests/matrix.json').read_text())['cells']
+        for name, storage in [('u1', 'hpos'), ('u2', 'legacy')]:
+            with self.subTest(cell=name):
+                cell = cells.get(name, {})
+                self.assertEqual(('11.3.2', '11.4.1', 'upgrade', storage), tuple(
+                    cell.get(field) for field in ('woocommerce', 'upgrade_to', 'group', 'order_storage')
+                ))
+
 
 if __name__ == '__main__':
     unittest.main()
