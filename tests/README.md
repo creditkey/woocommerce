@@ -61,3 +61,16 @@ to 8.1; it is not a gating cell here.
 
 Check the release archive manifest with `tests/bin/dist-check.sh [commit]`.
 The printed SHA-256 refers to the Git tar archive of that exact commit.
+
+## PHP security floor
+
+`tests/php-security-floor.json` declares the minimum patched build for each
+matrix PHP series. A cell fails if its installed PHP reports a version below
+the floor or a series without a floor. Cell results include
+`php_security_floor` and `php_meets_security_floor` (`null` when the installed
+PHP version is unknown and no comparison can be made).
+
+Run `tests/bin/php-runtime.sh` to record Apache-served PHP and library versions
+from the maintained base images in `tests/.results/php-runtime.json`. See the
+[PHP runtime verification runbook](../docs/php-runtime-verification.md) for the
+full procedure and the merchant host checklist.
