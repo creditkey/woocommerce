@@ -13,8 +13,12 @@ if (!class_exists('WC_Credit_Key') || !function_exists('WC')) {
     throw new RuntimeException('Both WooCommerce and Credit Key must be active in the harness database.');
 }
 
-WC()->payment_gateways();
-rest_get_server();
-foreach (['CkTestCase', 'StoreApiClient', 'WebhookRunner', 'DeprecationRecorder'] as $helper) {
+foreach (['CkTestCase', 'OrderPayActions', 'StoreApiClient', 'WebhookRunner', 'DeprecationRecorder', 'TestCardGateway'] as $helper) {
     require_once __DIR__ . '/support/' . $helper . '.php';
 }
+
+$registry = WC()->payment_gateways();
+$testCard = new \CreditKeyTests\TestCardGateway();
+$testCard->enabled = 'no';
+$registry->payment_gateways[] = $testCard;
+rest_get_server();
