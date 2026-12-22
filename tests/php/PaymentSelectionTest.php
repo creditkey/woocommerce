@@ -247,12 +247,11 @@ final class PaymentSelectionTest extends CkTestCase
             $client = new StoreApiClient($customerId);
             $this->assertSuccessfulStoreResponse($client->addToCart($this->createProduct(['virtual' => true])->get_id()), 201);
             $draft = $this->assertSuccessfulStoreResponse($client->request('GET', '/wc/store/v1/checkout'));
-            $response = $client->checkout(['payment_method' => $method]);
             if ($method === '') {
-                self::assertGreaterThanOrEqual(400, $response->get_status());
+                $this->assertBlocksNeedsPaymentChoice($client);
                 return [wc_get_order($draft['order_id']), ''];
             }
-            $checkout = $this->assertSuccessfulStoreResponse($response);
+            $checkout = $this->assertSuccessfulStoreResponse($client->checkout(['payment_method' => $method]));
             return [wc_get_order($checkout['order_id']), $checkout['payment_result']['redirect_url']];
         }
         wp_set_current_user($customerId);
