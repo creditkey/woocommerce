@@ -38,7 +38,9 @@ timeout --kill-after=30s 30m tests/bin/matrix.sh gating
 timeout --kill-after=30s 20m tests/bin/matrix.sh record
 ```
 
-A cell fails if its reported PHP version is below the floor or if the reported series has no floor. The standalone probe checks the floor and confirms the response was served by Apache. It records the base image digest, OS, library and package versions, and session settings. Package versions alone do not establish whether a distribution backported a fix; verify that against the distribution's security tracker before making a claim. Receipts are saved in ignored `tests/.results/`; report them on the Paperclip task and PR. Never provide live credentials to the harness.
+A cell fails the floor check if its reported PHP series has no declared floor, its patch number is below that floor, or the version is a prerelease at the floor's patch number. A missing or unparseable PHP version is recorded as unknown (`php_meets_security_floor: null`); that alone does not fail the cell or demonstrate that the floor was met.
+
+The standalone probe requires a verified floor match and confirms the response was served by Apache. It records the base image digest, OS, library and package versions, and session settings. Package versions alone do not establish whether a distribution backported a fix; verify that against the distribution's security tracker before making a claim. Receipts are saved in ignored `tests/.results/`; report them on the Paperclip task and PR. Never provide live credentials to the harness.
 
 ## Host verification checklist for merchant-owned stores
 
