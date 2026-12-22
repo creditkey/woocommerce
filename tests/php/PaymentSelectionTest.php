@@ -138,47 +138,80 @@ final class PaymentSelectionTest extends CkTestCase
     {
         $this->enableTestCardGateway();
         $this->configureGateway(['min_checkout' => 75]);
+        $customerId = $this->createCustomer();
+        $client = new StoreApiClient($customerId);
         $product = $this->createProduct(['regular_price' => '40.00', 'virtual' => true]);
-        WC()->cart->empty_cart();
-        add_filter('woocommerce_is_checkout', '__return_true');
-        $line = WC()->cart->add_to_cart($product->get_id(), 2);
-        WC()->cart->calculate_totals();
-        self::assertArrayHasKey('credit_key', WC()->payment_gateways()->get_available_payment_gateways());
-        WC()->session->set('chosen_payment_method', 'credit_key');
-        WC()->cart->set_quantity($line, 1);
-        $available = WC()->payment_gateways()->get_available_payment_gateways();
-        self::assertArrayNotHasKey('credit_key', $available);
-        self::assertSame('ck_test_card', $this->chosenGatewayId($available));
+        $cart = $this->assertSuccessfulStoreResponse($client->addToCart($product->get_id(), 2), 201);
+        self::assertContains('credit_key', $cart['payment_methods']);
+        $line = $cart['items'][0]['key'];
+        $selection = $this->assertSuccessfulStoreResponse($client->request('PUT', '/wc/store/v1/checkout', ['payment_method' => 'credit_key']));
+        self::assertSame('credit_key', $selection['payment_method']);
+
+        $cart = $this->assertSuccessfulStoreResponse($client->request('POST', '/wc/store/v1/cart/update-item', ['key' => $line, 'quantity' => 1]));
+        self::assertSame('4000', $cart['totals']->total_price);
+        self::assertNotContains('credit_key', $cart['payment_methods']);
         if (version_compare(WC()->version, '11.4.0', '>=')) {
             $this->startWithNoPaymentSelection();
-            self::assertSame('', $this->chosenGatewayId($available));
+            $checkout = $this->assertSuccessfulStoreResponse($client->request('GET', '/wc/store/v1/checkout'));
+            self::assertSame('', $checkout['payment_method']);
         }
-        $client = new StoreApiClient($this->createCustomer());
-        $this->assertSuccessfulStoreResponse($client->addToCart($product->get_id()), 201);
-        self::assertGreaterThanOrEqual(400, $client->checkout()->get_status());
-        self::assertSame([], $this->creditKeyFinancialCalls());
-        WC()->cart->set_quantity($line, 2);
-        self::assertArrayHasKey('credit_key', WC()->payment_gateways()->get_available_payment_gateways());
+        $this->assertBlocksNeedsPaymentChoice($client);
+        $this->assertNoPayment($customerId);
+        $cart = $this->assertSuccessfulStoreResponse($client->request('POST', '/wc/store/v1/cart/update-item', ['key' => $line, 'quantity' => 2]));
+        self::assertContains('credit_key', $cart['payment_methods']);
     }
 
-    public function test_disabled_saved_card_gateway_does_not_start_credit_key(): void
+    /** @dataProvider surfaces */
+    public function test_disabled_saved_card_gateway_does_not_start_credit_key(string $surface): void
     {
         $this->enableTestCardGateway();
         $customerId = $this->createCustomer();
         $this->saveDefaultCard($customerId);
         WC()->payment_gateways()->payment_gateways()['ck_test_card']->enabled = 'no';
         self::assertArrayNotHasKey('ck_test_card', WC()->payment_gateways()->get_available_payment_gateways());
-        foreach (self::surfaces() as [$surface]) {
-            self::assertSame($surface === 'block' ? 'ck_test_card' : 'credit_key', $this->startingMethod($surface, $customerId));
-            self::assertSame([], $this->creditKeyFinancialCalls());
+        if ($surface === 'block') {
+            $client = new StoreApiClient($customerId);
+            $cart = $this->assertSuccessfulStoreResponse($client->addToCart($this->createProduct(['virtual' => true])->get_id()), 201);
+            self::assertNotContains('ck_test_card', $cart['payment_methods']);
+            $checkout = $this->assertSuccessfulStoreResponse($client->request('GET', '/wc/store/v1/checkout'));
+            self::assertSame('ck_test_card', $checkout['payment_method']);
+            $this->assertBlocksNeedsPaymentChoice($client);
+        } else {
+            wp_set_current_user($customerId);
+            if ($surface === 'classic') {
+                $this->fillCart();
+            } else {
+                $order = $this->createClassicOrder('100.00', $customerId);
+                $this->setOrderPayContext($order);
+            }
+            $available = WC()->payment_gateways()->get_available_payment_gateways();
+            self::assertSame('credit_key', $this->chosenGatewayId($available));
+            if (version_compare(WC()->version, '11.4.0', '>=')) {
+                $this->startWithNoPaymentSelection();
+                self::assertSame('', $this->chosenGatewayId($available));
+                if ($surface === 'classic') {
+                    [$order, $redirect] = $this->submitClassic('');
+                } else {
+                    $redirect = $this->payLink($order, $customerId, '');
+                }
+                self::assertSame('', $redirect);
+                self::assertTrue(!$order || !wc_get_order($order->get_id())->is_paid());
+            }
         }
-        if (version_compare(WC()->version, '11.4.0', '>=')) {
-            $this->startWithNoPaymentSelection();
-            [$order, $redirect] = $this->submit('order_pay', '', $customerId);
-            self::assertSame('', $redirect);
-            self::assertFalse($order->is_paid());
-            self::assertSame([], $this->creditKeyFinancialCalls());
-        }
+        $this->assertNoPayment($customerId);
+    }
+
+    private function assertBlocksNeedsPaymentChoice(StoreApiClient $client): void
+    {
+        $response = $client->checkout(['payment_method' => '']);
+        self::assertSame(400, $response->get_status(), wp_json_encode($response->get_data()));
+        self::assertSame('woocommerce_rest_checkout_missing_payment_method', $response->get_data()['code']);
+    }
+
+    private function assertNoPayment(int $customerId): void
+    {
+        self::assertSame([], wc_get_orders(['customer_id' => $customerId, 'status' => wc_get_is_paid_statuses()]));
+        self::assertSame([], $this->creditKeyFinancialCalls());
     }
 
     private function createAdminOrder(int $customerId, string $method, string $price = '100.00'): \WC_Order
@@ -219,7 +252,9 @@ final class PaymentSelectionTest extends CkTestCase
             $checkout = $this->assertSuccessfulStoreResponse($response);
             return [wc_get_order($checkout['order_id']), $checkout['payment_result']['redirect_url']];
         }
-        return $this->submitClassic($customerId, $method);
+        wp_set_current_user($customerId);
+        $this->fillCart();
+        return $this->submitClassic($method);
     }
 
     private function payLink(\WC_Order $order, int $customerId, string $method): string
@@ -240,10 +275,8 @@ final class PaymentSelectionTest extends CkTestCase
         }
     }
 
-    private function submitClassic(int $customerId, string $method): array
+    private function submitClassic(string $method): array
     {
-        wp_set_current_user($customerId);
-        $this->fillCart();
         wc_clear_notices();
         $originalPost = $_POST;
         $originalRequest = $_REQUEST;
