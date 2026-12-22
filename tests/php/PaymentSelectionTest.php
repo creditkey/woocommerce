@@ -138,6 +138,7 @@ final class PaymentSelectionTest extends CkTestCase
     {
         $this->enableTestCardGateway();
         $this->configureGateway(['min_checkout' => 75]);
+        add_filter('woocommerce_is_checkout', '__return_true');
         $customerId = $this->createCustomer();
         $client = new StoreApiClient($customerId);
         $product = $this->createProduct(['regular_price' => '40.00', 'virtual' => true]);
@@ -150,6 +151,8 @@ final class PaymentSelectionTest extends CkTestCase
         $cart = $this->assertSuccessfulStoreResponse($client->request('POST', '/wc/store/v1/cart/update-item', ['key' => $line, 'quantity' => 1]));
         self::assertSame('4000', $cart['totals']->total_price);
         self::assertNotContains('credit_key', $cart['payment_methods']);
+        $draftHint = $this->assertSuccessfulStoreResponse($client->request('GET', '/wc/store/v1/checkout'))['payment_method'];
+        self::assertSame('credit_key', $draftHint);
         if (version_compare(WC()->version, '11.4.0', '>=')) {
             $this->startWithNoPaymentSelection();
             $checkout = $this->assertSuccessfulStoreResponse($client->request('GET', '/wc/store/v1/checkout'));

@@ -89,6 +89,36 @@ test('selection: returning buyer can switch from the saved card to Credit Key', 
   expect(await checkoutCalls(page)).toHaveLength(1);
 });
 
+test('storage control: Blocks does not select Credit Key after the cart drops below minimum', async ({ page }) => {
+  await resetCheckout(page);
+  const cart = await addSyntheticProduct(page, 'synthetic-threshold-product');
+  await page.goto('/cart/');
+  await page.getByRole('button', { name: /increase quantity/i }).click();
+  await expect(page.locator('.wc-block-components-quantity-selector__input')).toHaveValue('2');
+  await expect(page.locator('#ck-cart-block-banner iframe')).toHaveCount(1);
+
+  const store = '/wp-json/wc/store/v1';
+  const currentCart = await page.request.get(`${store}/cart`);
+  expect(currentCart.ok()).toBe(true);
+  const selected = await page.request.put(`${store}/checkout`, {
+    headers: { Nonce: currentCart.headers().nonce }, data: { payment_method: 'credit_key' },
+  });
+  expect(selected.ok()).toBe(true);
+  expect(await selected.json()).toMatchObject({ payment_method: 'credit_key' });
+  await page.goto('/checkout/');
+  await expect(page.getByRole('radio', { name: 'Credit Key' })).toBeChecked();
+
+  const updated = await page.request.post(`${store}/cart/update-item`, {
+    headers: { Nonce: selected.headers().nonce }, data: { key: cart.items[0].key, quantity: 1 },
+  });
+  expect(updated.ok()).toBe(true);
+  expect(await updated.json()).toMatchObject({ items: [{ key: cart.items[0].key, quantity: 1 }] });
+  await page.reload();
+  await expect(page.locator('input[type=radio][name*=payment]:checked')).toHaveValue('ck_test_card');
+  await expect(page.locator('.wc-block-components-checkout-place-order-button')).not.toHaveText('Continue with Credit Key');
+  expect(await financialCalls(page)).toEqual([]);
+});
+
 test('selection: classic checkout withdraws Credit Key when the cart drops below minimum', async ({ page }) => {
   await resetCheckout(page);
   await addSyntheticProduct(page, 'synthetic-threshold-product');
