@@ -13,7 +13,7 @@ if (!class_exists('WC_Credit_Key') || !function_exists('WC')) {
     throw new RuntimeException('Both WooCommerce and Credit Key must be active in the harness database.');
 }
 
-foreach (['CkTestCase', 'OrderPayActions', 'StoreApiClient', 'WebhookRunner', 'DeprecationRecorder', 'TestCardGateway'] as $helper) {
+foreach (['CkTestCase', 'OrderPayActions', 'StoreApiClient', 'WebhookRunner', 'DeprecationRecorder', 'TestCardGateway', 'ThirdPartyItemMeta'] as $helper) {
     require_once __DIR__ . '/support/' . $helper . '.php';
 }
 
