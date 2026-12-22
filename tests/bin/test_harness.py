@@ -7,11 +7,72 @@ import sys
 import tempfile
 import unittest
 
+import php_floor
+
 
 ROOT = Path(__file__).resolve().parents[2]
 
 
 class HarnessTests(unittest.TestCase):
+    def floor_result(self, php):
+        with tempfile.TemporaryDirectory() as path:
+            directory = Path(path)
+            (directory / 'installed.json').write_text(json.dumps({'php': php}))
+            (directory / 'php.xml').write_text('<testsuite><testcase name="pass"/></testsuite>')
+            subprocess.run([
+                sys.executable, str(ROOT / 'tests/bin/result.py'), path,
+                'cell', 'worktree', 'sha', 'start', 'complete', '0', 'true', 'false', '',
+            ], check=True, stderr=subprocess.DEVNULL)
+            return json.loads((directory / 'result.json').read_text())
+
+    def test_every_matrix_cell_series_has_a_security_floor(self):
+        floors = php_floor.load_floors()
+        cells = json.loads((ROOT / 'tests/matrix.json').read_text())['cells']
+        for name, cell in cells.items():
+            with self.subTest(cell=name):
+                self.assertRegex(floors.get(cell['php'], ''), '^' + re.escape(cell['php']) + r'\.\d+$')
+
+    def test_cell_result_fails_below_the_security_floor(self):
+        series, floor = next(iter(php_floor.load_floors().items()))
+        result = self.floor_result(series + '.0')
+        self.assertEqual(1, result['exit_code'])
+        self.assertEqual(floor, result['php_security_floor'])
+        self.assertIs(False, result['php_meets_security_floor'])
+        self.assertEqual('passed', result['suites']['php']['status'])
+
+    def test_cell_result_passes_at_and_above_the_security_floor(self):
+        series, floor = next(iter(php_floor.load_floors().items()))
+        newer = series + '.' + str(int(floor.rsplit('.', 1)[1]) + 1)
+        for php in (floor, newer):
+            with self.subTest(php=php):
+                result = self.floor_result(php)
+                self.assertEqual(0, result['exit_code'])
+                self.assertIs(True, result['php_meets_security_floor'])
+
+    def test_cell_result_fails_when_the_series_has_no_floor(self):
+        result = self.floor_result('7.4.33')
+        self.assertEqual(1, result['exit_code'])
+        self.assertIsNone(result['php_security_floor'])
+        self.assertIs(False, result['php_meets_security_floor'])
+
+    def test_floor_comparison_handles_suffixed_and_unknown_versions(self):
+        floors = {'8.6': '8.6.1'}
+        for version, expected in [('8.6.1RC1', False), ('8.6.1-dev', False), ('8.6.1-1+deb13u1', True),
+                                  ('8.6.2RC1', True), ('8.6.10', True), ('8.6.0', False)]:
+            with self.subTest(version=version):
+                self.assertIs(expected, php_floor.evaluate(version, floors)['php_meets_security_floor'])
+        self.assertEqual({'php_security_floor': None, 'php_meets_security_floor': None},
+                         php_floor.evaluate(None, floors))
+
+    def test_malformed_floor_file_is_rejected(self):
+        with tempfile.TemporaryDirectory() as path:
+            for body in ('{}', '{"floor": {"8.3": "8.4.1"}}', '{"floor": {"8.3": "8.3"}}'):
+                with self.subTest(body=body):
+                    file = Path(path) / 'floor.json'
+                    file.write_text(body)
+                    with self.assertRaises(ValueError):
+                        php_floor.load_floors(file)
+
     def test_php_translation_calls_use_the_declared_domain(self):
         domain = re.search(r'^ \* Text Domain: (.+)$', (ROOT / 'credit-key.php').read_text(), re.M)[1]
         for path in [ROOT / 'credit-key.php', *(ROOT / 'includes').glob('*.php')]:

@@ -5,6 +5,8 @@ import xml.etree.ElementTree as ET
 from datetime import datetime, timezone
 from pathlib import Path
 
+import php_floor
+
 
 def skip_reasons(path):
     if not path.exists():
@@ -82,6 +84,11 @@ try:
 except (OSError, ValueError):
     if status == 0 and php == "true":
         status = 1
+installed.update(php_floor.evaluate(installed["php"], php_floor.load_floors()))
+if installed["php_meets_security_floor"] is False:
+    floor = installed["php_security_floor"]
+    message = f"does not meet the security floor {floor}" if floor else "has no security floor declared for its series"
+    print(f"{cell}: PHP {installed['php']} {message}", file=sys.stderr)
 suites = {}
 if php == "true":
     suites["php"] = php_report(directory, status, phase)
@@ -91,6 +98,8 @@ if browser == "true":
     suites["browser"] = browser_report(directory, status, phase)
     if status == 0 and suites["browser"]["status"] != "passed":
         status = 1
+if status == 0 and installed["php_meets_security_floor"] is False:
+    status = 1
 report = dict(installed, cell=cell, plugin_source=source, plugin_identity=identity, suites=suites,
               started_at=started, finished_at=datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
               phase=phase, exit_code=status)
