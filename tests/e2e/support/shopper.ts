@@ -10,6 +10,53 @@ export const blockBilling = {
 };
 const fake = '/wp-json/ck-test/v1/fake';
 const headers = { 'X-CK-Test-Token': process.env.CK_TEST_RUN_TOKEN! };
+const fixtures = '/wp-json/ck-test/v1';
+
+async function fixture<T>(page: Page, path: string, data?: object): Promise<T> {
+  const url = `${fixtures}/${path}`;
+  const res = data ? await page.request.post(url, { headers, data }) : await page.request.get(url, { headers });
+  expect(res.ok(), `${path}: ${res.status()}`).toBe(true);
+  return res.json();
+}
+
+export const environment = (page: Page) => fixture<{
+  woocommerce: string; wordpress: string; order_storage: string; block_theme: boolean;
+}>(page, 'environment');
+export const setSelectionMode = (page: Page, mode: 'default' | 'none') => fixture(page, 'selection', { mode });
+export const createShopper = (page: Page, savedCard = false) => fixture<{
+  id: number; username: string; password: string;
+}>(page, 'shopper', { saved_card: savedCard });
+export const createAdminOrder = (page: Page, options: {
+  customer_id: number; payment_method: '' | 'credit_key' | 'ck_test_card'; item_meta?: boolean; paid?: boolean;
+}) => fixture<{ id: number; pay_url: string; edit_url: string }>(page, 'order', options);
+export const readOrder = (page: Page, id: number) => fixture<{
+  status: string; payment_method: string; total: string; items: { quantity: number; total: string; meta: object }[];
+}>(page, `order/${id}`);
+export const setGlobalStyles = (page: Page, mode: 'default' | 'custom') => fixture(page, 'global-styles', { mode });
+
+export async function login(page: Page, username: string, password: string) {
+  expect((await page.request.get('/wp-login.php')).ok()).toBe(true);
+  const login = await page.request.post('/wp-login.php', {
+    form: { log: username, pwd: password, testcookie: '1', redirect_to: 'http://wp/' },
+    maxRedirects: 0,
+  });
+  expect(login.status()).toBe(302);
+}
+
+export async function financialCalls(page: Page) {
+  const journal = await fixture<{ path: string }[]>(page, 'fake/journal');
+  return journal.filter(({ path }) => path !== '/ecomm/is_displayed_in_checkout');
+}
+
+export async function resetFixtureModes(page: Page) {
+  await setSelectionMode(page, 'default');
+  if ((await environment(page)).block_theme) await setGlobalStyles(page, 'default');
+}
+
+export async function hasSelectionFilter(page: Page) {
+  const [major, minor] = (await environment(page)).woocommerce.split('.').map(Number);
+  return major > 11 || (major === 11 && minor >= 4);
+}
 
 export async function resetCheckout(page: Page) {
   expect((await page.request.post(`${fake}/reset`, { headers })).ok()).toBe(true);
