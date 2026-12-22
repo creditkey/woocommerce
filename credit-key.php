@@ -9,7 +9,7 @@ namespace CreditKey;
  * Author URI: https://www.creditkey.com
  * Version: 2.4.0
  * Text Domain: credit-key-payment-gateway
- * WC tested up to: 11.3.2
+ * WC tested up to: 11.4.1
  * WC requires at least: 8.4
  */
 

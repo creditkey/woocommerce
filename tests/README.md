@@ -28,9 +28,10 @@ tests/bin/run.sh p2 --suite php --filter HarnessSafetyTest
 ```
 
 `tests/matrix.json` defines the exact versions and storage modes: `p1`–`p4`
-cover the target pair, `o1` is the older pair, and `a1`–`a4` select the
-SHA-256-pinned WordPress.org 2.3.2 artifact and the `smoke` group. `x1` and
-`x3` test WooCommerce 11.4.1 on HPOS and legacy storage; `x2` is not run.
+cover WordPress 7.2 / WooCommerce 11.4.1, `c1` and `c2` run the previous
+WooCommerce 11.3.2 controls on HPOS and legacy storage, and `o1` is the older
+pair. `a1`–`a4` select the SHA-256-pinned WordPress.org 2.3.2 artifact and the
+`smoke` group; `x2` is not run.
 `u1` and `u2` seed test orders on 11.3.2, exercise a payment return after
 swapping in 11.4.1 files but before updating the database, and then run the
 `upgrade` group exclusively. Its separate bootstrap preserves legacy orders
@@ -42,7 +43,9 @@ reporting a pass, as do reports with only skipped tests. Run the runner checks
 locally with `python3 tests/bin/test_harness.py`. Run a
 matrix group with `tests/bin/matrix.sh gating|record|prerelease|all`.
 
-`p1` runs all browser specs; `p2` also runs the two gateway overlap specs against legacy storage. To run just those specs on either backend, use `tests/bin/run.sh p1 --suite browser --browser-grep 'gateway overlap:'` or substitute `p2`.
+`p1` runs all browser specs; `p2` runs the gateway overlap and storage control
+specs against legacy storage. To run that subset on HPOS, use
+`tests/bin/run.sh p1 --suite browser --browser-grep 'gateway overlap:|storage control:'`.
 
 The image build fetches the matching core, WooCommerce and WordPress PHPUnit
 library. The plugin is not executed during the build. At runtime the checkout

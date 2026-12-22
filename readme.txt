@@ -88,7 +88,7 @@ Do not retry the refund. Open the WooCommerce order and give Credit Key support 
 
 = 2.4.0 =
 
-* Verified checkout, order-payment retries, refunds, and returns with WooCommerce 11.3.2 and WordPress 7.2 on PHP 8.3–8.5.
+* Verified checkout, order-payment retries, refunds, and returns with WooCommerce 11.3.2 and 11.4.1 and WordPress 7.2 on PHP 8.3–8.5.
 * Reconciled the published gateway settings, server-to-server completion, and legacy order-number handling with the repository safeguards for duplicate returns, cancelled orders, and refund tracking.
 * Reject invalid checkout responses and ineligible amounts, handle deleted products, and synchronize edited orders after their changes are saved.
 
