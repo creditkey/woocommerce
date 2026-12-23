@@ -8,6 +8,9 @@ if (getenv('CK_HARNESS') !== '1' || getenv('CK_BROWSER_STORE') === false) {
     return;
 }
 
+require_once '/workspace/tests/php/support/BrowserFixtures.php';
+\CreditKeyTests\BrowserFixtures::register();
+
 add_action('rest_api_init', static function (): void {
     register_rest_route('ck-test/v1', '/fake/reset', [
         'methods' => 'POST',

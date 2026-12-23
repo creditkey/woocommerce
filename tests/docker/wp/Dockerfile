@@ -47,3 +47,11 @@ RUN case "$CK_PLUGIN_SOURCE" in \
     esac
 
 WORKDIR /var/www/html
+
+ARG WC_UPGRADE_RELEASE=""
+RUN if [ -n "$WC_UPGRADE_RELEASE" ]; then \
+        curl -qfSL --proto '=https' --retry 2 --max-time 90 \
+            "https://downloads.wordpress.org/plugin/woocommerce.${WC_UPGRADE_RELEASE}.zip" -o /tmp/woocommerce-upgrade.zip \
+        && unzip -q /tmp/woocommerce-upgrade.zip -d /opt/wc-upgrade \
+        && rm /tmp/woocommerce-upgrade.zip; \
+    fi
