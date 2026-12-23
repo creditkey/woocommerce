@@ -322,67 +322,72 @@ class WC_Credit_Key extends WC_Payment_Gateway
         }
     }
 
+    /** @return bool|null Null means there is no cart above the minimum. */
+    public function cart_eligibility()
+    {
+        try {
+            if ('yes' !== $this->enabled) {
+                return false;
+            }
+            $cart = WC()->cart;
+            if (!$cart || !WC_Credit_Key_Eligibility::is_above_minimum($cart->get_totals()['total'], $this->min_checkout)) {
+                return null;
+            }
+
+            return $this->lookup_eligibility(WC_Credit_Key_Eligibility::cart_items_from_cart($cart));
+        } catch (\Throwable $error) {
+            $this->lets_log($error);
+            return false;
+        }
+    }
+
+    private function lookup_eligibility(array $cart_items)
+    {
+        return WC_Credit_Key_Eligibility::is_displayed(
+            $this->api_url, $this->public_key, $this->shared_secret,
+            $cart_items, $this->get_customer_id(), [$this, 'lets_log']
+        );
+    }
+
+    private function order_pay_eligibility()
+    {
+        global $wp;
+        $order_id = absint($wp->query_vars['order-pay'] ?? 0);
+        $order = $order_id ? wc_get_order($order_id) : false;
+        if (!$order || !WC_Credit_Key_Eligibility::is_above_minimum($order->get_total(), $this->min_checkout)) {
+            return false;
+        }
+
+        $cart_items = [];
+        foreach ($order->get_items() as $item) {
+            $product = $item->get_product();
+            if ($product) {
+                $cart_items[] = new CartItem(
+                    $product->get_id(), $product->get_name(), (float) $product->get_price(),
+                    $product->get_sku(), (int) $item->get_quantity(), null, null
+                );
+            }
+        }
+
+        return $this->lookup_eligibility($cart_items);
+    }
+
     public function credit_key_gateway_enable_condition($available_gateways)
     {
-        if (!is_admin() && is_checkout()) {
-            try {
-                $cart_items = [];
-                $cart_total = 0.0;
+        if (!isset($available_gateways['credit_key']) || is_admin() || !is_checkout()) {
+            return $available_gateways;
+        }
 
-                // Support order-pay endpoint where the cart is empty
-                $is_order_pay = ( function_exists('is_wc_endpoint_url') && is_wc_endpoint_url('order-pay') )
-                    || ( function_exists('is_checkout_pay_page') && is_checkout_pay_page() );
-
-                if ($is_order_pay) {
-                    global $wp;
-                    $order_id = isset($wp->query_vars['order-pay']) ? absint($wp->query_vars['order-pay']) : 0;
-                    if ($order_id) {
-                        $order = wc_get_order($order_id);
-                        if ($order) {
-                            foreach ($order->get_items() as $item) {
-                                $product = $item->get_product();
-                                if ($product) {
-                                    $product_id = $product->get_id();
-                                    $name       = $product->get_name();
-                                    $price      = (float) $product->get_price();
-                                    $sku        = $product->get_sku();
-                                    $quantity   = (int) $item->get_quantity();
-                                    $cart_items[] = new CartItem($product_id, $name, $price, $sku, $quantity, null, null);
-                                }
-                            }
-                            $cart_total = (float) $order->get_total();
-                        }
-                    }
-                } else {
-                    global $woocommerce;
-                    $items = $woocommerce->cart ? $woocommerce->cart->get_cart() : [];
-                    if (is_array($items) && !empty($items)) {
-                        foreach ($items as $item => $values) {
-                            $merchant_id  = $values['data']->get_id();
-                            $name         = $values['data']->get_title();
-                            $price        = $values['data']->get_price();
-                            $quantity     = $values['quantity'];
-                            $sku          = $values['data']->get_sku();
-                            $cart_items[] = new CartItem($merchant_id, $name, $price, $sku, $quantity, null, null);
-                        }
-                    }
-                    $cart_totals = $woocommerce->cart ? $woocommerce->cart->get_totals() : ['total' => 0];
-                    $cart_total  = (float) $cart_totals['total'];
-                }
-
-                $min_total   = (float) $this->min_checkout;
-                $customerId  = $this->get_customer_id();
-
-                Api::configure($this->api_url, $this->public_key, $this->shared_secret);
-                $is_displayed = Checkout::isDisplayedInCheckout($cart_items, $customerId);
-
-                if (!$is_displayed || $cart_total <= $min_total) {
-                    unset($available_gateways['credit_key']);
-                }
-            } catch (Exception $e) {
-                $this->lets_log($e);
+        try {
+            $is_order_pay = (function_exists('is_wc_endpoint_url') && is_wc_endpoint_url('order-pay'))
+                || (function_exists('is_checkout_pay_page') && is_checkout_pay_page());
+            $is_displayed = $is_order_pay ? $this->order_pay_eligibility() : $this->cart_eligibility();
+            if (true !== $is_displayed) {
                 unset($available_gateways['credit_key']);
             }
+        } catch (\Throwable $error) {
+            $this->lets_log($error);
+            unset($available_gateways['credit_key']);
         }
 
         return $available_gateways;
